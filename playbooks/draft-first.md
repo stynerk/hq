@@ -2,7 +2,7 @@
 
 결과물을 만드는 일은 완성본 하나를 바로 만들지 않는다. 방향이 다른 시안으로 HJ의 판단을 먼저 받고, 고른 이유를 [TASTE_LOG.md](../TASTE_LOG.md)에 쌓는다. 목적은 [operating-principles.md](operating-principles.md)와 같다: HJ의 판단을 한 번만 쓰게 하는 것.
 
-출처: 송찬우 《The Judgment Layer》(2026.11)의 앤트로픽 마케터·디자이너 사례 재구성. 2026-11-30 HJ 결정으로 공통 규칙에 넣었다.
+2026-11-30 HJ 결정으로 공통 규칙에 넣었다.
 
 ## 1. 순서
 
