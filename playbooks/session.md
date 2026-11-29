@@ -10,6 +10,8 @@
 2. 자기 정의 파일 ([agents/](../agents/))
 3. hq의 [LEARNINGS.md](../LEARNINGS.md)와 [DECISIONS.md](../DECISIONS.md)
 
+결과물(디자인, 카피, 문서, 슬라이드, 영상)을 만드는 세션은 시안을 만들기 전에 [TASTE_LOG.md](../TASTE_LOG.md)에서 같은 작업 종류 절과 "승격된 규칙"을 읽는다([draft-first.md](draft-first.md)).
+
 프로젝트 일을 하는 서비스PM, 개발PM은 이어서:
 
 4. [projects/<slug>.md](../projects/): 프로젝트 목표, 관문, 페르소나, 고유 규칙
