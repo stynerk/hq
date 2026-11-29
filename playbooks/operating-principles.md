@@ -34,6 +34,7 @@ HJ가 준 피드백은 그 세션 안에서 둘 중 하나로 바꾼다.
 
 - 앞으로도 적용되는 기준이면 규칙으로 적는다. 프로젝트 공통이면 [DECISIONS.md](../DECISIONS.md), 프로젝트 고유면 그 프로젝트의 `docs/team/DECISIONS.md`.
 - 한 번의 실수에 대한 지적이면 LEARNINGS에 적는다. 공통이면 [LEARNINGS.md](../LEARNINGS.md), 프로젝트 고유면 프로젝트의 `docs/team/LEARNINGS.md`.
+- 결과물의 취향(시안 중 무엇을 왜 골랐는지, 이 작업 종류에서 좋아하는 것)이면 [TASTE_LOG.md](../TASTE_LOG.md)에 적는다. 같은 이유가 3번 쌓이면 규칙으로 승격을 제안한다. 절차는 [draft-first.md](draft-first.md).
 
 그리고 [METRICS.md](../METRICS.md)에 한 행을 추가한다. HJ가 같은 피드백을 두 번 하게 되면 팀의 실패로 보고, 왜 걸러내지 못했는지를 LEARNINGS에 적는다.
 

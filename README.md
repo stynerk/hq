@@ -13,10 +13,12 @@ hq/
 ├ DECISIONS.md         HJ가 확정한 운영 결정 (프로젝트 공통)
 ├ LEARNINGS.md         프로젝트 공통 시행착오
 ├ METRICS.md           HJ 검수 부담 지표
+├ TASTE_LOG.md         HJ가 시안을 고른 이유 (작업 종류별 취향 기록)
 ├ MIGRATION.md         드라이브·저장소 문서 이전 현황
 ├ playbooks/           모든 에이전트가 따르는 규칙
 │  ├ operating-principles.md   목적, 대기 금지, 검수 패키지, 피드백 규칙화
 │  ├ decision-rights.md        누가 무엇을 결정하는가
+│  ├ draft-first.md            시안 먼저, 고른 이유를 TASTE_LOG에 쌓기
 │  ├ workflow.md               Issue·PR·QA·릴리즈 흐름
 │  ├ session.md                세션 시작과 종료 루틴
 │  ├ discord.md                채널 구조와 응답 규칙
