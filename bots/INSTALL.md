@@ -95,6 +95,14 @@ chmod 600 bots/.env
 
 `CODEX_EXECUTABLE`과 `CLAUDE_BIN`을 비워 두면 PM2 프로세스가 상속한 `PATH`에서 각각 `codex`, `claude`를 찾는다. 부팅 환경에 CLI 디렉터리가 없다면 해당 실행 파일의 절대 경로를 `bots/.env`에 지정한다. 공백이 있는 경로는 예시처럼 따옴표로 감싼다. 경로 설정은 프로세스 환경 변수가 `bots/.env` 값보다 우선한다.
 
+`.env.example`을 복사했다면 `~/path/to/hq` 같은 자리표시자가 남았는지 확인한다(`grep -c "path/to/hq" bots/.env`가 0이어야 한다). 경로를 고쳤는데도 봇이 이전 경로로 시작해 재시작을 반복하면, `pm2 restart` 대신 해당 앱을 지우고 다시 띄운다. PM2가 이전 환경 변수를 들고 있을 수 있다(2026-11-30 맥미니: `HQ_ROOT` 자리표시자로 Tony·Thanos가 반복 재시작).
+
+```sh
+pm2 delete tony thanos
+pm2 start bots/ecosystem.config.cjs --only tony,thanos
+pm2 save
+```
+
 Codex는 기본적으로 `~/Library/Application Support/orca/codex-accounts`에서 Business 계정을 탐색한다. `CODEX_ACCOUNTS_ROOT`를 설정하면 저장된 `routing.json`의 `managedAccountsRoot`보다 우선한다. 계정 경로가 다른 Windows의 `routing.json`은 복사하지 않는다. 새 파일 첫 시작에는 Business 계정을 자동으로 고르고, 한도 오류가 나면 같은 루트에서 탐색한 다음 Business 계정을 사용해 `profiles.business.home`을 갱신한다. 계정 순서를 직접 관리하려면 `profiles.business.homes`에 macOS 계정 홈의 절대 경로를 순서대로 적는다. 명시적으로 설정한 프로필의 계정 홈과 목록이 자동 탐색보다 우선한다.
 
 ## 3. 봇 시작
