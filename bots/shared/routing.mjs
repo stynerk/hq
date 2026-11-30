@@ -109,6 +109,7 @@ export class BusinessDialogueCounter {
     const state = this.get(channelId);
     return state.tony === BUSINESS_TURN_LIMIT && state.thanos === BUSINESS_TURN_LIMIT;
   }
+  markReportStarted(channelId) { this.channels[channelId] = {...this.get(channelId), reportStarted: true}; }
   markReported(channelId) { this.channels[channelId] = {...this.get(channelId), reported: true}; }
   record(message, reg) {
     if (!message.id || !reg.guildId || String(message.guildId) !== reg.guildId ||
@@ -120,7 +121,7 @@ export class BusinessDialogueCounter {
     }
     if (!message.webhookId && message.author?.id === reg.ownerId && !message.author.bot) {
       this.channels[id] = {tony: 0, thanos: 0, turns: [], reset: String(message.id)};
-      return {changed: true, accepted: false};
+      return {changed: true, accepted: false, reset: true};
     }
     const direction = businessDirection(message, reg);
     if (!direction || existing[direction.side] >= BUSINESS_TURN_LIMIT ||

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {Client, GatewayIntentBits, Partials} from 'discord.js';
+import {Client, GatewayIntentBits, Partials, Routes} from 'discord.js';
 import {Registry,updateFrontmatter,locate} from '../shared/registry.mjs';
 import {classify,ExchangeCounter,chunk,refreshProjectRoute,businessDialogueChannel,BusinessDialogueCounter,BUSINESS_TURN_LIMIT} from '../shared/routing.mjs';
 import {LaneQueue,readJSON,saveJSON,readEncryptedToken,importedToken,serviceWorkspace,runClaude,relayInstructions,claudeCommand,CLAUDE_STOP_GRACE_MS} from './runtime.mjs';
@@ -14,6 +14,7 @@ import {siblingChannels,loadCurrentBotContext,formatContext,originLine,CONTEXT_F
 import {idleDue,recordActivity,recordCheck,isNoop,idlePrompt} from '../shared/idle.mjs';
 import {startWatchdog,discordReady} from '../shared/watchdog.mjs';
 import {DRIVE_REFERENCE_POLICY} from '../tools/drive.mjs';
+import {deliverBusinessReport} from './business-report.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url));
 const thanos = process.argv.includes('--thanos');
 if (thanos && !isMac) throw new Error('Thanos는 macOS의 bots/.env 설정을 사용합니다.');
@@ -55,6 +56,7 @@ if (!thanos) intents.push(GatewayIntentBits.DirectMessages, GatewayIntentBits.Me
 const bot=new Client({intents,partials:thanos?[]:[Partials.Channel]});
 const queue=new LaneQueue();for(const id of state.seen)queue.seen.add(id);
 const counter=new ExchangeCounter();const businessDialogue=new BusinessDialogueCounter(state.businessDialogue);const unregistered=new Set();let adminBusy=false;let shuttingDown=false;
+const businessReportDeliveries=new Map();
 const send=async(channel,text,peer=null)=>{const users=(Array.isArray(peer)?peer:[peer]).filter(Boolean);for(const content of chunk(text))await channel.send({content,allowedMentions:{parse:[],users,repliedUser:false}});};
 let identityVerified=false;
 const sessionKey=(route,m)=>`${route.lane}|${m.channel.id}|${route.mode==='consult'?'consult':'work'}`;
@@ -90,6 +92,7 @@ async function siblingContext(route,m,reg){
 }
 function recordBusiness(message,reg) {
   const record=businessDialogue.record(message,reg);
+  if(record.reset)businessReportDeliveries.get(message.channel.id)?.abort();
   if(record.changed)saveJSON(stateFile,state);
   return record.accepted;
 }
@@ -144,8 +147,10 @@ async function reportBusiness(m,route,reg,reset,signal) {
     return current.ownerId===reg.ownerId&&sameBusinessRound(m,current,reset,signal)&&
       businessDialogue.full(channelId)&&!businessDialogue.get(channelId).reported;
   };
-  if(!ready())return;
-  const discussion=businessDialogue.get(channelId).turns.map(({side,text})=>({
+  const canStart=()=>ready()&&!businessDialogue.get(channelId).reportStarted;
+  if(!canStart())return;
+  const {turns}=businessDialogue.get(channelId);
+  const discussion=turns.map(({side,text})=>({
     author:side==='tony'?'Tony':'Thanos',text,
   }));
   let output;
@@ -160,12 +165,30 @@ async function reportBusiness(m,route,reg,reset,signal) {
   } catch {
     output='';
   }
-  if(!ready())return;
+  if(!canStart())return;
   const {summary,choices}=formatBusinessReport(output,discussion);
-  await send(m.channel,`${summary}\n\n<@${reg.ownerId}> ${choices} 중 선택해 주세요.`,reg.ownerId);
-  if(ready()){
+  // Reserve the round before sending. A queued event or a restart must not
+  // start another delivery group after Discord's nonce cache could expire.
+  businessDialogue.markReportStarted(channelId);
+  saveJSON(stateFile,state);
+  const delivery=new AbortController();
+  businessReportDeliveries.set(channelId,delivery);
+  let delivered;
+  try {
+    delivered=await deliverBusinessReport({
+      content:`${summary}\n\n<@${reg.ownerId}> ${choices} 중 선택해 주세요.`,
+      ownerId:reg.ownerId,finalTurnId:turns.at(-1).id,ready,
+      signal:AbortSignal.any([signal,delivery.signal]),
+      post:options=>bot.rest.post(Routes.channelMessages(channelId),options),
+    });
+  } finally {
+    businessReportDeliveries.delete(channelId);
+  }
+  if(delivered&&ready()){
     businessDialogue.markReported(channelId);
     saveJSON(stateFile,state);
+  } else if(ready()) {
+    console.error('Tony–Thanos 협의 보고를 보내지 못했습니다.');
   }
 }
 async function runThanosPeer(m,reset,signal) {

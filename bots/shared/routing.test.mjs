@@ -397,12 +397,15 @@ test('business dialogue counts distinct directional mentions and persists channe
   assert.equal(record(turn('108', '4', '2', '20')), true);
   assert.equal(counter.full('10'), true);
   assert.equal(counter.get('10').turns.length, 6);
+  counter.markReportStarted('10');
+  assert.equal(new BusinessDialogueCounter(JSON.parse(JSON.stringify(channels))).get('10').reportStarted, true);
   counter.markReported('10');
   assert.equal(new BusinessDialogueCounter(JSON.parse(JSON.stringify(channels))).get('10').reported, true);
   assert.equal(record(owner('109')), false);
   assert.equal(record(owner('109')), false);
   assert.equal(record(turn('107', '4', '2')), false);
   assert.equal(counter.get('10').reported, undefined);
+  assert.equal(counter.get('10').reportStarted, undefined);
   assert.equal(counter.get('10').tony, 0);
   assert.equal(counter.get('10').thanos, 0);
   assert.equal(counter.get('20').thanos, 1);
