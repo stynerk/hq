@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {Client, GatewayIntentBits, Partials, Routes} from 'discord.js';
+import {Client, GatewayIntentBits, Partials} from 'discord.js';
 import {Registry,updateFrontmatter,locate} from '../shared/registry.mjs';
 import {classify,ExchangeCounter,chunk,refreshProjectRoute,businessDialogueChannel,BusinessDialogueCounter,BUSINESS_TURN_LIMIT} from '../shared/routing.mjs';
 import {LaneQueue,readJSON,saveJSON,readEncryptedToken,importedToken,serviceWorkspace,runClaude,relayInstructions,claudeCommand,CLAUDE_STOP_GRACE_MS} from './runtime.mjs';
@@ -56,7 +56,6 @@ if (!thanos) intents.push(GatewayIntentBits.DirectMessages, GatewayIntentBits.Me
 const bot=new Client({intents,partials:thanos?[]:[Partials.Channel]});
 const queue=new LaneQueue();for(const id of state.seen)queue.seen.add(id);
 const counter=new ExchangeCounter();const businessDialogue=new BusinessDialogueCounter(state.businessDialogue);const unregistered=new Set();let adminBusy=false;let shuttingDown=false;
-const businessReportDeliveries=new Map();
 const send=async(channel,text,peer=null)=>{const users=(Array.isArray(peer)?peer:[peer]).filter(Boolean);for(const content of chunk(text))await channel.send({content,allowedMentions:{parse:[],users,repliedUser:false}});};
 let identityVerified=false;
 const sessionKey=(route,m)=>`${route.lane}|${m.channel.id}|${route.mode==='consult'?'consult':'work'}`;
@@ -92,7 +91,6 @@ async function siblingContext(route,m,reg){
 }
 function recordBusiness(message,reg) {
   const record=businessDialogue.record(message,reg);
-  if(record.reset)businessReportDeliveries.get(message.channel.id)?.abort();
   if(record.changed)saveJSON(stateFile,state);
   return record.accepted;
 }
@@ -121,7 +119,7 @@ async function sendBusinessTurn(m,reg,text,side,reset,signal) {
     try {await m.channel.send({content,allowedMentions:{parse:[],users:[],repliedUser:false}});}
     catch {console.error('Tony–Thanos 협의 답변의 이어지는 부분을 보내지 못했습니다.');break;}
   }
-  return true;
+  return sent.id;
 }
 function formatBusinessReport(text,discussion) {
   const lines=withoutUserMentions(text).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
@@ -140,15 +138,16 @@ function formatBusinessReport(text,discussion) {
     '추천: B. 자동 요약을 완료하지 못해 채널의 논의 기록과 근거부터 확인하는 편이 안전합니다.',
   ].join('\n')};
 }
-async function reportBusiness(m,route,reg,reset,signal) {
+async function reportBusiness(m,route,reg,reset,signal,terminalTurnId) {
   const channelId=m.channel.id;
   const ready=()=>{
     const current=registry.get();
+    const {reported,turns}=businessDialogue.get(channelId);
+    // Only the turn that reached the cap starts the report and its retries.
     return current.ownerId===reg.ownerId&&sameBusinessRound(m,current,reset,signal)&&
-      businessDialogue.full(channelId)&&!businessDialogue.get(channelId).reported;
+      businessDialogue.full(channelId)&&!reported&&turns.at(-1)?.id===terminalTurnId;
   };
-  const canStart=()=>ready()&&!businessDialogue.get(channelId).reportStarted;
-  if(!canStart())return;
+  if(!ready())return;
   const {turns}=businessDialogue.get(channelId);
   const discussion=turns.map(({side,text})=>({
     author:side==='tony'?'Tony':'Thanos',text,
@@ -165,29 +164,15 @@ async function reportBusiness(m,route,reg,reset,signal) {
   } catch {
     output='';
   }
-  if(!canStart())return;
+  if(!ready())return;
   const {summary,choices}=formatBusinessReport(output,discussion);
-  // Reserve the round before sending. A queued event or a restart must not
-  // start another delivery group after Discord's nonce cache could expire.
-  businessDialogue.markReportStarted(channelId);
-  saveJSON(stateFile,state);
-  const delivery=new AbortController();
-  businessReportDeliveries.set(channelId,delivery);
-  let delivered;
-  try {
-    delivered=await deliverBusinessReport({
-      content:`${summary}\n\n<@${reg.ownerId}> ${choices} 중 선택해 주세요.`,
-      ownerId:reg.ownerId,finalTurnId:turns.at(-1).id,ready,
-      signal:AbortSignal.any([signal,delivery.signal]),
-      post:options=>bot.rest.post(Routes.channelMessages(channelId),options),
-    });
-  } finally {
-    businessReportDeliveries.delete(channelId);
-  }
-  if(delivered&&ready()){
+  const content=`${summary}\n\n<@${reg.ownerId}> ${choices} 중 선택해 주세요.`;
+  const delivered=await deliverBusinessReport(()=>send(m.channel,content,reg.ownerId),ready);
+  if(!ready())return;
+  if(delivered){
     businessDialogue.markReported(channelId);
     saveJSON(stateFile,state);
-  } else if(ready()) {
+  } else {
     console.error('Tony–Thanos 협의 보고를 보내지 못했습니다.');
   }
 }
@@ -196,7 +181,7 @@ async function runThanosPeer(m,reset,signal) {
   if(!sameBusinessRound(m,reg,reset,signal))return;
   const current=classify(m,{self:'claude',reg});
   if(current.mode!=='peer-thanos')return;
-  if(businessDialogue.full(m.channel.id))return reportBusiness(m,current,reg,reset,signal);
+  if(businessDialogue.full(m.channel.id))return reportBusiness(m,current,reg,reset,signal,m.id);
   const canMentionThanos=businessDialogue.get(m.channel.id).tony<BUSINESS_TURN_LIMIT;
   const discussion=businessDialogue.get(m.channel.id).turns.map(({side,text})=>({
     author:side==='tony'?'Tony':'Thanos',text,
@@ -207,8 +192,9 @@ async function runThanosPeer(m,reset,signal) {
   });
   const latest=registry.get();
   if(latest.thanosBotId!==reg.thanosBotId||!sameBusinessRound(m,latest,reset,signal))return;
-  if(mentionsUser(result.result,reg.thanosBotId)&&await sendBusinessTurn(m,latest,result.result,'tony',reset,signal)){
-    return reportBusiness(m,current,reg,reset,signal);
+  if(mentionsUser(result.result,reg.thanosBotId)){
+    const sentId=await sendBusinessTurn(m,latest,result.result,'tony',reset,signal);
+    if(sentId)return reportBusiness(m,current,reg,reset,signal,sentId);
   }
   await send(m.channel,withoutUserMentions(result.result)||'(빈 응답)');
 }
@@ -226,9 +212,9 @@ async function runMessage(m,route,signal,extra='',reset=businessDialogue.get(m.c
   if(route.idle&&isNoop(result.result))return;
   // 예약 실행은 HJ가 보고 있지 않으므로 HJ 멘션이 알림으로 가게 허용한다.
   const latest=registry.get();
-  if(canMentionThanos&&latest.thanosBotId===reg.thanosBotId&&mentionsUser(result.result,reg.thanosBotId)&&
-      await sendBusinessTurn(m,latest,result.result,'tony',reset,signal)){
-    return reportBusiness(m,route,reg,reset,signal);
+  if(canMentionThanos&&latest.thanosBotId===reg.thanosBotId&&mentionsUser(result.result,reg.thanosBotId)){
+    const sentId=await sendBusinessTurn(m,latest,result.result,'tony',reset,signal);
+    if(sentId)return reportBusiness(m,route,reg,reset,signal,sentId);
   }
   const peers=[route.place==='dev'?reg.codexBotId:null,route.scheduled?reg.ownerId:null];
   const reply=canMentionThanos&&mentionsUser(result.result,reg.thanosBotId)?withoutUserMentions(result.result):result.result;
