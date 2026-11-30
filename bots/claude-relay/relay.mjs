@@ -270,6 +270,7 @@ async function handle(m){
   const reg=registry.get();if(!identityVerified||reg.errors.length||registry.lastError)return;
   const acceptedBusiness=recordBusiness(m,reg);
   if (thanos) return handleThanos(m,reg,acceptedBusiness);
+  const reset=businessDialogue.get(m.channel.id).reset;
   const where=locate(reg,m.channel);
   if(where)counter.record(m,{ownerId:reg.ownerId,botIds:[reg.claudeBotId,reg.codexBotId]});
   // 무응답 점검: dev 스레드에 HJ나 Cap이 글을 쓰면 활동으로 기록하고 간격을 처음으로 되돌린다.
@@ -279,7 +280,6 @@ async function handle(m){
   if(route.kind==='ignore')return;
   if(route.mode==='peer-thanos'){
     if(!acceptedBusiness)return;
-    const reset=businessDialogue.get(m.channel.id).reset;
     if(queue.enqueue(route.lane,m.id,signal=>runThanosPeer(m,reset,signal).catch(()=>{
       console.error('Tony–Thanos 협의 처리 실패');
     }))){
@@ -317,7 +317,6 @@ async function handle(m){
     return send(m.channel,'명령: !status, !new, !stop, !schedule [list|pause|resume], !hq init, !project new <slug> <owner/repo>');
   }
   if(m.attachments?.size)return send(m.channel,'Claude 릴레이 첨부 처리는 아직 지원하지 않습니다. Git 문서 경로 또는 텍스트를 보내세요.');
-  const reset=businessDialogue.get(m.channel.id).reset;
   const accepted=queue.enqueue(route.lane,m.id,signal=>runMessage(m,route,signal,'',reset).catch(e=>send(m.channel,e.message)));
   if(accepted){state.seen.push(m.id);state.seen=state.seen.slice(-10000);saveJSON(stateFile,state);}
 }
