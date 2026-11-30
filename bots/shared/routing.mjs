@@ -78,16 +78,73 @@ export function thanosMentionChannel(reg, channel) {
   return channel.id === reg.hqChannelId || channel.id === reg.thanosChannelId || where?.kind === 'main';
 }
 
+export const BUSINESS_TURN_LIMIT = 3;
+
+export function businessDialogueChannel(reg, channel) {
+  if (!thanosMentionChannel(reg, channel)) return false;
+  return channel.id === reg.hqChannelId || locate(reg, channel)?.kind === 'main';
+}
+
+function businessDirection(message, reg) {
+  if (message.author?.bot !== true || message.webhookId ||
+      !reg.guildId || String(message.guildId) !== reg.guildId ||
+      !reg.claudeBotId || !reg.thanosBotId || !businessDialogueChannel(reg, message.channel)) return null;
+  const sender = message.author.id;
+  const receiver = sender === reg.claudeBotId ? reg.thanosBotId : sender === reg.thanosBotId ? reg.claudeBotId : null;
+  if (!receiver || !message.mentions?.users?.has(receiver) || !mentions(message.content, receiver)) return null;
+  const text = stripMention(message.content, receiver);
+  if (!text || text.startsWith('!')) return null;
+  return {side: sender === reg.claudeBotId ? 'tony' : 'thanos', text};
+}
+
+function compareDiscordIds(a, b) {
+  return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+/** Tony–Thanos 대화의 방향별 멘션 기록. dev의 ExchangeCounter와 별도 상태를 쓴다. */
+export class BusinessDialogueCounter {
+  constructor(channels = {}) { this.channels = channels; }
+  get(channelId) { return this.channels[channelId] ?? {tony: 0, thanos: 0, turns: []}; }
+  full(channelId) {
+    const state = this.get(channelId);
+    return state.tony === BUSINESS_TURN_LIMIT && state.thanos === BUSINESS_TURN_LIMIT;
+  }
+  markReported(channelId) { this.channels[channelId] = {...this.get(channelId), reported: true}; }
+  record(message, reg) {
+    if (!message.id || !reg.guildId || String(message.guildId) !== reg.guildId ||
+        !businessDialogueChannel(reg, message.channel)) return {changed: false, accepted: false};
+    const id = message.channel.id;
+    const existing = this.get(id);
+    if (existing.reset && compareDiscordIds(String(message.id), existing.reset) <= 0) {
+      return {changed: false, accepted: false};
+    }
+    if (!message.webhookId && message.author?.id === reg.ownerId && !message.author.bot) {
+      this.channels[id] = {tony: 0, thanos: 0, turns: [], reset: String(message.id)};
+      return {changed: true, accepted: false};
+    }
+    const direction = businessDirection(message, reg);
+    if (!direction || existing[direction.side] >= BUSINESS_TURN_LIMIT ||
+        existing.turns.some(turn => turn.id === message.id)) return {changed: false, accepted: false};
+    this.channels[id] = {
+      ...existing,
+      [direction.side]: existing[direction.side] + 1,
+      turns: [...existing.turns, {...direction, id: message.id, text: direction.text.slice(0, 1900)}],
+    };
+    return {changed: true, accepted: true};
+  }
+}
+
 function classifyThanos(m, reg) {
   if (!reg.thanosBotId || m.author.id === reg.thanosBotId || !reg.guildId || String(m.guildId) !== reg.guildId || !thanosMentionChannel(reg, m.channel)) return {kind: 'ignore'};
   const fromOwner = m.author.id === reg.ownerId && !m.author.bot;
   const fromTony = m.author.id === reg.claudeBotId && m.author.bot;
   const raw = m.content || '';
-  if ((!fromOwner && !fromTony) || !mentions(raw, reg.thanosBotId)) return {kind: 'ignore'};
+  const peer = fromTony && businessDirection(m, reg)?.side === 'tony';
+  if ((!fromOwner && !peer) || !mentions(raw, reg.thanosBotId)) return {kind: 'ignore'};
   const text = stripMention(raw, reg.thanosBotId);
   if (!text || text.startsWith('!')) return {kind: 'ignore'};
   const project = locate(reg, m.channel)?.project;
-  return {kind: 'chat', lane: String(m.channel.id), text, project};
+  return {kind: 'chat', lane: String(m.channel.id), text, project, ...(peer ? {mode: 'peer-tony'} : {})};
 }
 
 /**
@@ -121,10 +178,16 @@ export function classify(m, {self, reg, repliesToSelf = false, exchangeCount = 0
   if (reg.alertsChannelId && chId === reg.alertsChannelId) return ignore('alerts');
   if (reg.archiveCategoryId && String(ch.parentId) === reg.archiveCategoryId) return ignore('archive');
 
-  // #hq: HJ의 글에만 답한다. 총괄(Claude)이 기본이고, Cap(Codex)은 불렸을 때만 hq 읽기 전용으로 답한다(HJ 지시 2026-11-26).
-  // 봇끼리는 #hq에서 주고받지 않는다(인계는 dev 스레드).
+  // #hq에서 HJ의 글은 총괄(Claude)이 기본으로 답하고, Cap(Codex)은 불렸을 때 hq 읽기 전용으로 답한다(HJ 지시 2026-11-26).
+  // Tony–Thanos 협의 외의 봇 간 인계는 dev 스레드에서만 처리한다.
   // 단, #hq 아래의 등록된 dev 스레드(hq 프로젝트)는 프로젝트 dev 스레드와 같이 처리한다(HJ 결정 2026-11-26).
   const where = locate(reg, ch);
+  if (self === 'claude' && businessDirection(m, reg)?.side === 'thanos') {
+    const hq = chId === reg.hqChannelId;
+    return {kind: 'chat', mode: 'peer-thanos', lane: hq ? 'hq' : where.project.slug,
+      role: hq ? 'hq-lead' : where.project.leadRole || 'service-pm',
+      project: hq ? null : where.project, place: hq ? 'hq' : 'main', text};
+  }
   const calledThanos = mentions(raw, reg.thanosBotId) && thanosMentionChannel(reg, ch);
   if (isOwner && self === 'claude' && calledThanos && !mentions(raw, selfId) && !repliesToSelf) return ignore('owner-not-for-me');
   if (reg.hqChannelId && where?.kind !== 'dev' && (chId === reg.hqChannelId || String(ch.parentId) === reg.hqChannelId)) {

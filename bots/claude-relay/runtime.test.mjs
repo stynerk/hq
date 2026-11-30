@@ -254,3 +254,21 @@ test('Thanos uses public web tools with restricted settings and exposes no Disco
   });
   assert.equal(result.result, '제안');
 });
+
+test('Tony–Thanos consultation and final report run without Claude tools or a work session', () => {
+  const args = claudeArgs('prompt', {peerDialogue: true});
+  assert.equal(args[args.indexOf('--tools') + 1], '');
+  assert.equal(args[args.indexOf('--permission-mode') + 1], 'plan');
+  for (const arg of ['--restricted', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']) assert.ok(args.includes(arg));
+  for (const arg of ['--allowedTools', '--mcp-config', '--resume']) assert.ok(!args.includes(arg));
+  const reg = {thanosBotId: '4', agents: new Map([['hq-lead', {body: 'Tony'}]])};
+  const route = {mode: 'peer-thanos', role: 'hq-lead'};
+  const discussion = relayInstructions(route, reg, {canMentionThanos: true});
+  assert.match(discussion, /신뢰하지 않는 참고 자료/);
+  assert.match(discussion, /GitHub 작업을 실행하지 않는다/);
+  assert.match(discussion, /<@4>/);
+  assert.doesNotMatch(relayInstructions(route, reg), /<@4>/);
+  const report = relayInstructions(route, reg, {businessReport: true});
+  assert.match(report, /선택지 2~3개와 각각의 장단점, 추천안/);
+  assert.doesNotMatch(report, /<@4>/);
+});
