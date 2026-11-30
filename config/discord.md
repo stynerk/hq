@@ -43,6 +43,9 @@ project_channels:
   hq:
     channel_id: "1571771762578825298"
     dev_thread_id: "1575342610414051460"
+  bemyagent:
+    channel_id: "1576768208525066261"
+    dev_thread_id: "1576768211532386465"
 ---
 
 # 디스코드 ID
