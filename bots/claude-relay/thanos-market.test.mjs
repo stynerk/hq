@@ -11,7 +11,7 @@ const evidence = {
   unconfirmed: [],
 };
 
-test('market server exposes one strictly read-only question tool over stdio', async () => {
+test('market server exposes only public research and read-only Drive tools over stdio', async () => {
   const cli = fileURLToPath(new URL('./thanos-market.mjs', import.meta.url));
   const child = spawn(process.execPath, [cli], {stdio: ['pipe', 'pipe', 'pipe']});
   const finished = new Promise((resolve, reject) => {
@@ -31,9 +31,28 @@ test('market server exposes one strictly read-only question tool over stdio', as
   const [initialized, listed, denied] = output.trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(initialized.result.capabilities, {tools: {}});
   assert.equal(initialized.result.protocolVersion, '2024-11-05');
-  assert.deepEqual(listed.result.tools.map(tool => tool.name), ['search']);
+  assert.deepEqual(listed.result.tools.map(tool => tool.name), ['search','drive_read']);
   assert.equal(listed.result.tools[0].inputSchema.additionalProperties, false);
   assert.equal(denied.error.code, -32601);
+});
+
+test('Drive tool forwards only one optional path and suppresses private diagnostics', async () => {
+  const calls = [];
+  const handle = createMarketHandler({read: async options => {
+    calls.push(options);
+    if (options.target === 'missing') throw new Error('synthetic private diagnostics');
+    return options.target ? 'HQ/시장/가격.csv\n근거' : 'HQ 목록';
+  }});
+  const read = args => handle(request(1, 'tools/call', {name: 'drive_read', arguments: args}));
+  assert.equal((await read({})).result.content[0].text, 'HQ 목록');
+  assert.match((await read({path:'HQ/시장/가격.csv'})).result.content[0].text, /가격.csv/);
+  for (const args of [{path:3},{path:'가'.repeat(1025)},{remote:'other'},{path:'HQ',command:'send'},[]]) {
+    assert.equal((await read(args)).error.code, -32602);
+  }
+  const failed = (await read({path:'missing'})).result;
+  assert.equal(failed.isError, true);
+  assert.doesNotMatch(JSON.stringify(failed), /synthetic/);
+  assert.deepEqual(calls.map(({hqOnly,inline})=>[hqOnly,inline]), [[true,true],[true,true],[true,true]]);
 });
 
 test('market tool validates input, limits calls before awaiting, and returns sourced evidence', async () => {

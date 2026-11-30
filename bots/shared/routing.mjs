@@ -157,6 +157,8 @@ export function classify(m, {self, reg, repliesToSelf = false, exchangeCount = 0
     if (self === 'claude') respond = calledSelf || !calledPeer; // 서비스PM이 기본 창구
     else respond = calledSelf; // 개발PM은 불렀을 때만
     if (!respond) return ignore('owner-not-for-me');
+    const consult = self === 'claude' && place === 'main' && calledSelf && /^!consult\s+([\s\S]+)$/.exec(cleaned);
+    if (consult) return {kind: 'chat', ...base, mode: 'consult', text: consult[1].trim()};
     if (cleaned.startsWith('!')) return {kind: 'command', text: cleaned, scope: 'project', ...base};
     return {kind: 'chat', ...base, mode: 'owner', text: cleaned || (hasFiles ? '첨부파일을 읽고 내용을 확인해 주세요.' : '!help')};
   }
