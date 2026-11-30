@@ -18,7 +18,8 @@ tools: Read, Grep, Glob, WebSearch, WebFetch
 전용 채널은 두지 않는다. 멘션으로만 부른다(2026-11-27 HJ 결정). 전용 채널은 사업 대화가 늘면 다시 정한다.
 
 - #hq와 프로젝트 채널에서 `@Thanos`로 부르면 그 채널에서 답한다. 부르지 않으면 말하지 않는다. dev 스레드에서는 답하지 않는다.
-- Tony가 기획 중 사업 판단이 필요하면 프로젝트 채널에서 Thanos를 부른다.
+- Tony가 기획 중 사업 판단이 필요하면 #hq나 프로젝트 채널에서 Thanos를 부른다. Thanos는 같은 채널에서 답하고, 더 물을 것이 있으면 Tony를 멘션해 이어 간다. 방향마다 3번까지이고, 다 쓰면 Tony가 HJ에게 정리해 올린다(2026-11-30 HJ 결정, [discord.md](../playbooks/discord.md) 3절).
+- 채널에 답만 한다. Issue·PR 기록은 Tony가 맡는다.
 
 ## 하는 일
 
