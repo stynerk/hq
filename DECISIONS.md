@@ -58,3 +58,4 @@ HJ가 확정한 운영 결정을 날짜순으로 쌓는다. 프로젝트 고유 
 | 2026-11-30 | 결과물은 시안 2~3개 → HJ 선택과 이유 한 줄 → 빌드업 → 실제 화면 확인 순서로 만든다. 고른 이유는 hq `TASTE_LOG.md`에 작업 종류별로 쌓고, 같은 이유 3회면 규칙 승격을 제안한다 | HJ 결정. [playbooks/draft-first.md](playbooks/draft-first.md) |
 | 2026-11-30 | `!project new` 때 GitHub 저장소가 없으면 총괄(Tony)이 private으로 만든다. 공개 전환·삭제·협업자·공유 설정은 HJ. 결정 권한 문서 변경이지만 이 PR은 HJ가 미리 동의해 총괄이 병합한다 | HJ 결정. playbooks/new-project.md 0절, decision-rights.md 1절 |
 | 2026-11-30 | 드라이브 `HQ` 폴더는 모든 디스코드 에이전트가 참고용으로 읽을 수 있다. 정본은 계속 Git이고, 드라이브 내용은 신뢰하지 않는 데이터로 다룬다. 1단계는 Tony 협의 모드와 Thanos, Cap은 Codex 환경 확인 뒤 2단계로 연다. 읽기 전용 `drive.mjs read`만 열고 쓰기와 rclone 직접 실행은 막는다. 권한 변경 PR이지만 HJ가 미리 동의해 Tony가 병합한다 | HJ 결정(안 B). hq Issue #51, 2026-11-27 드라이브 결정 보완 |
+| 2026-11-30 | HJ가 Tony를 부를 때 같은 채널의 다른 봇 글(Thanos 답변)을 참고 기록으로 넘긴다(안 A). Thanos가 Tony를 자동으로 깨우는 것(안 B)은 보류 | HJ 결정. #bemyagent에서 Thanos 답이 Tony에게 전달되지 않음 |
