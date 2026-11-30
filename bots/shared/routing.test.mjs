@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {loadRegistry, Registry, updateFrontmatter, splitFrontmatter, locate} from './registry.mjs';
-import {classify, parseKeyword, ExchangeCounter, chunk, BOT_EXCHANGE_LIMIT, refreshProjectRoute} from './routing.mjs';
+import {classify, parseKeyword, ExchangeCounter, chunk, BOT_EXCHANGE_LIMIT, BusinessDialogueCounter, refreshProjectRoute} from './routing.mjs';
 
 const hqRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -304,14 +304,15 @@ test('Thanos answers explicit HJ or Tony calls in eligible main channels only', 
       ['31', {kind: 'main', project: {status: 'archived'}}],
     ]),
   };
-  const message = {author: {id: '1', bot: false}, guildId: '5', content: '<@4> 가격?', channel: {id: '20'}};
+  const message = {author: {id: '1', bot: false}, guildId: '5', content: '<@4> 가격?', channel: {id: '20'}, mentions: {users: new Set(['4'])}};
   const route = changes => classify({...message, ...changes}, {self: 'thanos', reg, repliesToSelf: true});
   for (const id of ['10', '11', '20']) {
-    for (const author of [{id: '1', bot: false}, {id: '2', bot: true}]) {
-      assert.deepEqual(route({channel: {id}, author}), {
-        kind: 'chat', lane: id, text: '가격?', project: id === '20' ? project : undefined,
-      });
-    }
+    assert.deepEqual(route({channel: {id}}), {
+      kind: 'chat', lane: id, text: '가격?', project: id === '20' ? project : undefined,
+    });
+    const peer = route({channel: {id}, author: {id: '2', bot: true}});
+    assert.equal(peer.kind, id === '11' ? 'ignore' : 'chat');
+    assert.equal(peer.mode, id === '11' ? undefined : 'peer-tony');
   }
   assert.equal(route({content: '<@!4> 가격?'}).kind, 'chat');
   for (const changes of [
@@ -341,4 +342,69 @@ test('Tony defers to Thanos in main channels and keeps explicit Tony and dev rou
     assert.equal(route(id, '<@2> 후속 질문', {id: '4', bot: true}).kind, 'ignore');
   }
   assert.equal(route('21', '<@4> 검토').kind, 'chat');
+});
+
+test('Tony accepts a Discord-delivered Thanos mention only in #hq or active project main', () => {
+  const project = {slug: 'active', status: 'active'};
+  const reg = {
+    ownerId: '1', claudeBotId: '2', codexBotId: '3', thanosBotId: '4', guildId: '5', hqChannelId: '10',
+    thanosChannelId: '11', alertsChannelId: '12', archiveCategoryId: '13',
+    byChannel: new Map([
+      ['20', {kind: 'main', project}], ['21', {kind: 'dev', project}],
+      ['30', {kind: 'main', project: {status: 'paused'}}],
+    ]),
+  };
+  const message = {author: {id: '4', bot: true}, guildId: '5', content: '<@2> 후속 질문', channel: {id: '20'},
+    mentions: {users: new Set(['2'])}};
+  const route = changes => classify({...message, ...changes}, {self: 'claude', reg});
+  assert.equal(route().mode, 'peer-thanos');
+  assert.equal(route().text, '후속 질문');
+  assert.equal(route({channel: {id: '10'}}).role, 'hq-lead');
+  for (const changes of [
+    {mentions: {users: new Set()}}, {author: {id: '4', bot: false}}, {webhookId: '9'},
+    {guildId: '6'}, {content: '후속 질문'}, {content: '<@2> !status'},
+    {channel: {id: '11'}}, {channel: {id: '12'}}, {channel: {id: '20', parentId: '13'}},
+    {channel: {id: '21', parentId: '20'}}, {channel: {id: '30'}}, {channel: {id: '99'}},
+  ]) assert.notEqual(route(changes).mode, 'peer-thanos');
+});
+
+test('business dialogue counts distinct directional mentions and persists channel-local HJ resets', () => {
+  const project = {slug: 'active', status: 'active'};
+  const reg = {
+    ownerId: '1', claudeBotId: '2', thanosBotId: '4', guildId: '5', hqChannelId: '10',
+    byChannel: new Map([['20', {kind: 'main', project}]]),
+  };
+  const channels = {};
+  const counter = new BusinessDialogueCounter(channels);
+  const turn = (id, sender, recipient, channel = '10') => ({
+    id, author: {id: sender, bot: true}, guildId: '5', channel: {id: channel},
+    content: `<@${recipient}> 의논해 주세요.`, mentions: {users: new Set([recipient])},
+  });
+  const owner = (id, channel = '10') => ({id, author: {id: '1', bot: false}, guildId: '5', channel: {id: channel}});
+  const record = message => counter.record(message, reg).accepted;
+  assert.equal(record(owner('99')), false);
+  const first = turn('100', '2', '4');
+  assert.equal(record(first), true);
+  assert.equal(record(first), false);
+  assert.equal(record(turn('101', '2', '4')), true);
+  assert.equal(record(turn('102', '2', '4')), true);
+  assert.equal(record(turn('103', '2', '4')), false);
+  assert.equal(counter.full('10'), false);
+  assert.equal(record(turn('104', '4', '2')), true);
+  assert.equal(record(turn('105', '4', '2')), true);
+  assert.equal(record(turn('106', '4', '2')), true);
+  assert.equal(record(turn('107', '4', '2')), false);
+  assert.equal(record(turn('108', '4', '2', '20')), true);
+  assert.equal(counter.full('10'), true);
+  assert.equal(counter.get('10').turns.length, 6);
+  counter.markReported('10');
+  assert.equal(new BusinessDialogueCounter(JSON.parse(JSON.stringify(channels))).get('10').reported, true);
+  assert.equal(record(owner('109')), false);
+  assert.equal(record(owner('109')), false);
+  assert.equal(record(turn('107', '4', '2')), false);
+  assert.equal(counter.get('10').reported, undefined);
+  assert.equal(counter.get('10').tony, 0);
+  assert.equal(counter.get('10').thanos, 0);
+  assert.equal(counter.get('20').thanos, 1);
+  assert.equal(record(turn('110', '4', '2')), true);
 });
