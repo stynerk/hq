@@ -10,7 +10,7 @@ import {configuredPath,dpapi,isMac,macDiscordToken,readMacEnv} from '../shared/h
 import {initHQ,newProject,commitRegistry} from './provision.mjs';
 import {dueRuns,describeSchedules,scheduleChannelId} from '../shared/schedule.mjs';
 import {forwardMessage,startNotice} from '../shared/forward.mjs';
-import {siblingChannels,formatContext,originLine,CONTEXT_FETCH_LIMIT} from '../shared/context.mjs';
+import {siblingChannels,loadCurrentBotContext,formatContext,originLine,CONTEXT_FETCH_LIMIT} from '../shared/context.mjs';
 import {idleDue,recordActivity,recordCheck,isNoop,idlePrompt} from '../shared/idle.mjs';
 import {startWatchdog,discordReady} from '../shared/watchdog.mjs';
 import {DRIVE_REFERENCE_POLICY} from '../tools/drive.mjs';
@@ -58,11 +58,19 @@ const counter=new ExchangeCounter();const unregistered=new Set();let adminBusy=f
 const send=async(channel,text,peer=null)=>{const users=(Array.isArray(peer)?peer:[peer]).filter(Boolean);for(const content of chunk(text))await channel.send({content,allowedMentions:{parse:[],users,repliedUser:false}});};
 let identityVerified=false;
 const sessionKey=(route,m)=>`${route.lane}|${m.channel.id}|${route.mode==='consult'?'consult':'work'}`;
-// HJ 결정(2026-11-19): 같은 프로젝트의 다른 채널에서 지난번 이후 새로 오간 메시지를 가져온다.
+// 같은 프로젝트의 다른 채널 기록과 현재 프로젝트 채널의 다른 봇 답변을 참고한다.
 // 본 시점은 실행이 끝난 뒤에만 저장한다(실패·중지면 다음 실행에 다시 넣는다).
 async function siblingContext(route,m,reg){
   if(!route.project)return {text:'',commit:()=>{}};
-  const seen=state.contextSeen[`${route.lane}|${m.channel.id}`]||{};const updates={};const parts=[];
+  const siblingKey=`${route.lane}|${m.channel.id}`;
+  const seen=state.contextSeen[siblingKey]||{};const updates={};const parts=[];
+  let current;
+  try {
+    current=await loadCurrentBotContext({route,message:m,reg,seenBySession:state.contextSeen,session:sessionKey(route,m)});
+    if(current)parts.push(current.part);
+  } catch {
+    console.error('현재 채널 기록 읽기 실패');
+  }
   for(const {id,label} of siblingChannels(route.project,m.channel.id)){
     try{
       const ch=await bot.channels.fetch(id);if(!ch?.messages)continue;
@@ -72,8 +80,13 @@ async function siblingContext(route,m,reg){
       parts.push({label,truncated:got.length>=CONTEXT_FETCH_LIMIT,messages:got.map(x=>({authorId:x.author?.id,authorName:x.author?.username,content:x.content,createdAt:x.createdTimestamp}))});
     }catch(e){console.error('다른 채널 기록 읽기 실패: '+e.message);}
   }
-  const text=formatContext(parts,{ownerId:reg.ownerId,claudeBotId:reg.claudeBotId,codexBotId:reg.codexBotId});
-  return {text,commit:()=>{if(!Object.keys(updates).length)return;state.contextSeen[`${route.lane}|${m.channel.id}`]={...seen,...updates};saveJSON(stateFile,state);}};
+  const text=formatContext(parts,reg);
+  return {text,commit:()=>{
+    if(!current&&!Object.keys(updates).length)return;
+    current?.commit();
+    if(Object.keys(updates).length)state.contextSeen[siblingKey]={...seen,...updates};
+    saveJSON(stateFile,state);
+  }};
 }
 async function runMessage(m,route,signal,extra=''){
   if(shuttingDown||signal.aborted)return;
@@ -156,7 +169,7 @@ async function handle(m){
     const lane=route.lane||'hq';
     if(route.text==='!stop'){queue.stop(lane);return send(m.channel,'이 프로젝트 작업과 대기열을 중지했습니다.');}
     if(route.text==='!status')return send(m.channel,`프로젝트: ${route.project?.slug||'hq'}\n작업 폴더: ${route.project?.localPath||hqRoot}\n세션: ${state.sessions[`${lane}|${m.channel.id}|work`]||'없음'}\n작업 중: ${queue.busy(lane)}`);
-    if(route.text==='!new'){if(queue.busy(lane))return send(m.channel,'작업 중입니다. !stop 후 !new를 사용하세요.');for(const key of Object.keys(state.sessions))if(key.startsWith(`${lane}|${m.channel.id}|`))delete state.sessions[key];saveJSON(stateFile,state);return send(m.channel,'이 채널의 세션을 초기화했습니다.');}
+    if(route.text==='!new'){if(queue.busy(lane))return send(m.channel,'작업 중입니다. !stop 후 !new를 사용하세요.');for(const key of Object.keys(state.sessions))if(key.startsWith(`${lane}|${m.channel.id}|`))delete state.sessions[key];for(const mode of ['work','consult'])delete state.contextSeen[`${lane}|${m.channel.id}|${mode}`];saveJSON(stateFile,state);return send(m.channel,'이 채널의 세션을 초기화했습니다.');}
     if(route.text==='!hq init'||route.text.startsWith('!project new ')){
       if(adminBusy)return send(m.channel,'서버 설정을 처리 중입니다.');if(route.text.startsWith('!project')&&m.channel.id!==reg.hqChannelId)return send(m.channel,'!project new는 #hq에서 사용하세요.');
       adminBusy=true;try{
