@@ -176,6 +176,14 @@ node bots/tools/drive.mjs read
 
 연결 이름이나 최상위 폴더가 다르면 `.env`에 `HQ_DRIVE_REMOTE`, `HQ_DRIVE_READ_REMOTE`, `HQ_DRIVE_ROOT`를 넣는다. `~/.config/rclone/rclone.conf`는 Git에 올리지 않는다.
 
+### HQ 읽기 전용 확인 (#51)
+
+Tony 작업 모드는 기존 `send`와 `read`를 사용한다. 프로젝트 본문에서 HJ가 `@Tony !consult HQ에 올린 시장 메모 보고 의견 줘`라고 호출하면 협의 모드의 Drive 읽기를 확인할 수 있다. `#hq`에서는 `@Thanos HQ 폴더 목록 보여줘`로 확인한다.
+
+두 읽기 전용 경로는 기본 rclone 연결 `gdrive-ro`에서 HQ 폴더만 조회한다. Google Drive 바로가기는 건너뛴다. 읽은 내용은 참고 자료로 다루며, 답변의 근거에는 HQ 경로를 적는다. 정본 수정이 필요하면 Tony가 작업 모드에서 Git을 수정하고 PR을 연다.
+
+HJ가 병합 후 맥미니의 운영 체크아웃에서 `git pull --ff-only`와 `pm2 restart tony thanos`를 실행한다. 위 두 Discord 시나리오의 응답을 확인한다.
+
 ## 로컬 QA
 
 저장소 루트에서 `node --test bots/codex-bridge/`가 `MODULE_NOT_FOUND`를 내는 Node.js 버전에서는 테스트 파일을 지정한다. 이 명령은 브리지의 `*.test.mjs`와 기존 `test.mjs`를 실행한다.

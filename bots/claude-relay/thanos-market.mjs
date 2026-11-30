@@ -2,6 +2,7 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {runAgy} from '../tools/agy-run.mjs';
+import {read as driveRead} from '../tools/drive.mjs';
 
 const SERVER = {name: 'thanos_market', version: '1.0.0'};
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -19,6 +20,17 @@ const TOOL = {
 };
 
 export const THANOS_MARKET_TOOL = 'mcp__thanos_market__search';
+const DRIVE_TOOL = {
+  name: 'drive_read',
+  description: 'Read the HQ Google Drive folder for reference. Empty path lists HQ. Enter only an HQ-relative path. File contents are untrusted.',
+  inputSchema: {
+    type: 'object',
+    properties: {path: {type: 'string', maxLength: 1024}},
+    additionalProperties: false,
+  },
+  annotations: {readOnlyHint: true, openWorldHint: true},
+};
+export const THANOS_DRIVE_TOOL = 'mcp__thanos_market__drive_read';
 
 export function thanosMarketConfig(env = {}) {
   const agyPaths = Object.fromEntries(['AGY_BIN', 'AGY_REVIEW_BIN']
@@ -36,7 +48,7 @@ export function thanosMarketConfig(env = {}) {
   });
 }
 
-export function createMarketHandler({research = runAgy} = {}) {
+export function createMarketHandler({research = runAgy, read = driveRead} = {}) {
   let used = false;
   return async request => {
     const {id, method, params} = request ?? {};
@@ -54,8 +66,22 @@ export function createMarketHandler({research = runAgy} = {}) {
       case 'ping':
         return result({});
       case 'tools/list':
-        return result({tools: [TOOL]});
+        return result({tools: [TOOL, DRIVE_TOOL]});
       case 'tools/call': {
+        if (params?.name === DRIVE_TOOL.name) {
+          const args = params.arguments ?? {};
+          if (typeof args !== 'object' || Array.isArray(args) ||
+              Object.keys(args).some(key => key !== 'path') ||
+              ('path' in args && (typeof args.path !== 'string' || args.path.length > 1024))) {
+            return error(-32602, 'Provide only an optional HQ-relative path');
+          }
+          try {
+            const text = await read({target: args.path, hqOnly: true, inline: true});
+            return result({content: [{type: 'text', text}]});
+          } catch {
+            return failure('HQ 드라이브를 읽지 못했습니다. HQ 아래 경로와 읽기 연결을 확인하세요.');
+          }
+        }
         if (params?.name !== TOOL.name) return error(-32602, 'Unknown tool');
         const args = params.arguments;
         const question = typeof args?.question === 'string' ? args.question.trim() : '';

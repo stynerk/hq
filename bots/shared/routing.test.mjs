@@ -31,6 +31,17 @@ const OWNER = '565583270448988163', CLAUDE = '1563042220230053928', CODEX = '156
 const OMS = '1570085138774233170', G = '1563042660044775486';
 const msg = (o = {}) => ({author: {id: OWNER, bot: false}, guildId: G, channel: {id: OMS}, content: 'hi', ...o});
 
+test('owner can explicitly ask Tony for consultation in an active project main channel',()=>{
+  const reg=loadRegistry(hqRoot);
+  const classifyAsTony=m=>classify(m,{self:'claude',reg});
+  const consult=classifyAsTony(msg({content:`<@${CLAUDE}> !consult HQ 메모\n보고 의견 줘`}));
+  assert.equal(consult.mode,'consult');
+  assert.equal(consult.text,'HQ 메모\n보고 의견 줘');
+  assert.equal(classifyAsTony(msg({content:`<@${CLAUDE}> HQ 메모 반영해 줘`})).mode,'owner');
+  assert.equal(classifyAsTony(msg({content:`<@${CLAUDE}> !consult 의견`,channel:{id:'a-thread',parentId:OMS}})).kind,'command');
+  assert.equal(classifyAsTony(msg({content:`<@${CLAUDE}> !consult 의견`,author:{id:'other',bot:false}})).kind,'ignore');
+});
+
 test('central project channel IDs override legacy project IDs and reload independently', () => {
   const dir = fixture();
   try {

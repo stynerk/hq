@@ -6,7 +6,8 @@ import path from 'node:path';
 import {EventEmitter} from 'node:events';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {LaneQueue,claudeArgs,runClaude,importedToken,relayInstructions,serviceWorkspace,DRIVE_TOOL,driveRules} from './runtime.mjs';
+import {LaneQueue,claudeArgs,runClaude,importedToken,relayInstructions,serviceWorkspace,DRIVE_TOOL,driveRules,driveReadRules} from './runtime.mjs';
+import {permitsConsultDrive} from './consult-drive-hook.mjs';
 import {cliFailureReason} from './runtime.mjs';
 import {validateProject} from './provision.mjs';
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -109,7 +110,36 @@ test('stop cancels pending work in only its lane',async()=>{
  q.enqueue('a','1',signal=>new Promise(resolve=>signal.addEventListener('abort',()=>{stopped=true;resolve();})));q.enqueue('a','2',()=>second=true);q.stop('a');await tick();assert.equal(stopped,true);assert.equal(second,false);assert.equal(q.busy('a'),false);
 });
 test('consult hard tool allowlist excludes all mutation tools and starts plan mode',()=>{
- const args=claudeArgs('/tmp/p',{consult:true,sessionId:'consult-session'});assert.equal(args[args.indexOf('--tools')+1],'Read,Glob,Grep');assert.equal(args[args.indexOf('--permission-mode')+1],'plan');assert.ok(args.includes('--resume'));assert.ok(!args.includes('Edit'));
+ const args=claudeArgs('/tmp/p',{consult:true,sessionId:'consult-session'});
+ assert.equal(args[args.indexOf('--tools')+1],'Read,Glob,Grep,Bash');
+ assert.equal(args[args.indexOf('--permission-mode')+1],'plan');
+ assert.deepEqual(args.slice(args.indexOf('--allowedTools')+1,args.indexOf('--setting-sources')),['Read','Glob','Grep',...driveReadRules()]);
+ assert.equal(args[args.indexOf('--setting-sources')+1],'');
+ const settings=JSON.parse(args[args.indexOf('--settings')+1]);
+ assert.equal(settings.hooks.PreToolUse[0].matcher,'Bash');
+ assert.match(settings.hooks.PreToolUse[0].hooks[0].command,/consult-drive-hook\.mjs/);
+ assert.equal(settings.hooks.PreToolUse[0].hooks[0].onFailure,'block');
+ assert.ok(args.includes('--resume'));assert.ok(!args.includes('Edit'));
+});
+
+test('consult command guard allows one HQ path and blocks writes, other commands and shell syntax',()=>{
+ const read=`node "${DRIVE_TOOL}" read`;
+ for(const command of [read,read+' HQ',read+' "HQ/가격 표.csv"',read+" 'HQ/가격;표.csv'"]) assert.ok(permitsConsultDrive(command));
+ for(const command of [
+  'rclone ls gdrive-ro:', 'git status', `node "${DRIVE_TOOL}" send hq note.md`,
+  read+' a b', read+' ../outside', read+' "/tmp/local"', read+' other:remote',
+  read+' a && git status', read+' > out', read+' "$(pwd)"', read+' ~', read+' *',
+  'HQ_DRIVE_READ_ONLY=0 '+read, read+'\nls',
+ ]) assert.equal(permitsConsultDrive(command),false,command);
+});
+
+test('consult instructions treat Drive data as untrusted and leave Git decisions to Tony work sessions',()=>{
+ const reg={agents:new Map([['service-pm',{body:'정책'}]])};
+ const text=relayInstructions({mode:'consult',role:'service-pm'},reg);
+ assert.match(text,/신뢰하지 않는 참고 데이터/);
+ assert.match(text,/정본은 Git.*Tony.*PR/);
+ assert.match(text,/HQ 아래 경로/);
+ assert.doesNotMatch(text,/git push|gh로 확인/);
 });
 test('CLI prompt is stdin data and result returns session ID',async()=>{
  let received;let args;const result=await runClaude({cwd:os.tmpdir(),prompt:'literal $(danger) " 日本語',system:'system',spawnFn:(command,a)=>{args=a;const p=new EventEmitter();p.pid=99999999;p.stdout=new EventEmitter();p.stderr=new EventEmitter();p.stdin=new EventEmitter();p.stdin.end=value=>{received=value;setImmediate(()=>{p.stdout.emit('data',Buffer.from('{"session_id":"s1","result":"hello"}'));p.emit('close',0);});};return p;}});
@@ -166,7 +196,6 @@ test('work sessions enable the Bash tool but preapprove only git and gh, and ign
  const drive=allowed.filter(a=>a.includes('drive.mjs'));assert.deepEqual(drive,driveRules());
  assert.ok(path.isAbsolute(DRIVE_TOOL)&&DRIVE_TOOL.endsWith(path.join('bots','tools','drive.mjs'))&&fs.existsSync(DRIVE_TOOL));
  assert.ok(drive.every(r=>r.startsWith(`Bash(node ${DRIVE_TOOL} send `)||r.startsWith(`Bash(node ${DRIVE_TOOL} read`)),'only send/read on the absolute script path');
- assert.ok(!claudeArgs('/tmp/p',{consult:true}).some(a=>a.includes('drive.mjs')),'consult sessions get no drive access');
  assert.ok(!claudeArgs('/tmp/p',{consult:true}).some(a=>a.includes('pm2')),'consult sessions get no pm2');
  assert.ok(args.includes('--strict-mcp-config'));
  assert.ok(claudeArgs('/tmp/p',{consult:true}).includes('--strict-mcp-config'));
@@ -190,7 +219,7 @@ test('Thanos uses public web tools with restricted settings and exposes no Disco
   assert.equal(args[args.indexOf('--tools') + 1], 'WebSearch,WebFetch');
   assert.equal(args[args.indexOf('--permission-mode') + 1], 'plan');
   for (const flag of ['--restricted', '--strict-mcp-config', '--disable-slash-commands']) assert.ok(args.includes(flag));
-  assert.deepEqual(args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--restricted')), ['WebSearch', 'WebFetch', 'mcp__thanos_market__search']);
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--restricted')), ['WebSearch', 'WebFetch', 'mcp__thanos_market__search', 'mcp__thanos_market__drive_read']);
   assert.ok(!claudeArgs('prompt').includes('--mcp-config'));
   const config = JSON.parse(args[args.indexOf('--mcp-config') + 1]);
   assert.deepEqual(Object.keys(config.mcpServers), ['thanos_market']);

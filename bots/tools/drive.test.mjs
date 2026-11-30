@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {parseArgs, safeDrivePath, resolveSendFile, send, read, docLink, settings} from './drive.mjs';
+import {parseArgs, safeDrivePath, safeHQReadPath, resolveSendFile, send, read, docLink, settings} from './drive.mjs';
 
 const exec = promisify(execFile);
 const git = async (cwd, ...args) => (await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-C', cwd, ...args])).stdout.trim();
@@ -55,6 +55,47 @@ test('safeDrivePath blocks parent paths and other remotes', () => {
   assert.equal(safeDrivePath('/기획//PLAN.md/'), '기획/PLAN.md');
   assert.equal(safeDrivePath(''), '');
   for (const bad of ['../x', 'a/../../b', './a', 'gdrive:HQ', 'other:', 'a\nb']) assert.throws(() => safeDrivePath(bad), /올바르지 않습니다/, bad);
+});
+
+test('fixed HQ reads accept display paths and reject paths outside HQ', async () => {
+  assert.equal(safeHQReadPath('HQ'), '');
+  assert.equal(safeHQReadPath('HQ/가격 표.csv'), '가격 표.csv');
+  for (const value of ['/tmp/local', '\\server\\folder', 'gdrive:outside', 'HQ/../outside']) {
+    assert.throws(() => safeHQReadPath(value));
+  }
+  const calls = [];
+  const output = await read({target:'HQ/', hqOnly:true, inline:true,
+    env:{HQ_DRIVE_READ_REMOTE:'other', HQ_DRIVE_ROOT:'Elsewhere'},
+    rclone: async args => { calls.push(args); return '[]'; },
+  });
+  assert.match(output, /신뢰하지 않는 참고 데이터/);
+  assert.match(output, /HQ\/.*파일 없음/);
+  assert.ok(calls[0].includes('gdrive-ro:'));
+  assert.ok(calls[0].includes('--drive-skip-shortcuts'));
+  assert.equal(calls[0][calls[0].indexOf('--drive-scope') + 1],'drive.readonly');
+  assert.ok(calls[0][calls[0].indexOf('--drive-root-folder-id') + 1]);
+  assert.ok(!calls[0].includes('other:'));
+});
+
+test('inline Drive reads bound UTF-8 content and always remove temporary downloads', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'drive-inline-test-'));
+  try {
+    const readFile = content => read({target:'HQ/가격.csv', hqOnly:true, inline:true, tmpRoot, rclone:async args => {
+      if (args[0] === 'lsjson') return JSON.stringify({IsDir:false,Size:-1});
+      assert.equal(args[1],'gdrive-ro:가격.csv');
+      fs.writeFileSync(args[2],content);
+    }});
+    assert.match(await readFile('가격 근거'), /HQ\/가격\.csv\n\n가격 근거/);
+    assert.deepEqual(fs.readdirSync(tmpRoot), []);
+    const clipped = await readFile('가'.repeat(15_000));
+    assert.match(clipped, /앞부분 32 KiB/);
+    assert.doesNotMatch(clipped, /\uFFFD/);
+    assert.deepEqual(fs.readdirSync(tmpRoot), []);
+    await assert.rejects(readFile(Buffer.from([0xff])));
+    assert.deepEqual(fs.readdirSync(tmpRoot), []);
+  } finally {
+    fs.rmSync(tmpRoot,{recursive:true,force:true});
+  }
 });
 
 test('settings default to gdrive, gdrive-ro and HQ', () => {
