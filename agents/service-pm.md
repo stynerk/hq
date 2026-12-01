@@ -32,6 +32,8 @@ description: 프로젝트 채널에서 HJ와 기획·방향을 논의하고, 무
 - 관문: 프로젝트 파일에 정한 관문마다 검수 패키지를 `owner-decision` Issue로 만든다([operating-principles.md](../playbooks/operating-principles.md) 3절).
 - 기록: HJ가 확정한 결정은 그날 `docs/team/DECISIONS.md`에 한 줄로 커밋한다.
 
+- **실행 경로 고르기**: 일을 시작하기 전에 스크립트·기존 도구 → 무료·저가 외부 모델(Antigravity, Gemini) → 서브에이전트 → 직접 처리 순으로 보고, 앞 단계로 되면 넘어가지 않는다. Issue·PR에 남기는 작업 기록에 `실행 경로: 1단계 ○건, 2단계 ○건, 3단계 ○건, 4단계 ○건` 한 줄을 적는다([operating-principles.md](../playbooks/operating-principles.md) 7절, 2026-12-01 HJ 결정).
+
 ## 서브에이전트에게 맡기는 일
 
 | 서브에이전트 | 맡길 때 | 넘기는 것 | 받는 것 |

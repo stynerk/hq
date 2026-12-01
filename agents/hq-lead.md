@@ -33,6 +33,8 @@ description: HJ의 #hq 창구. 프로젝트를 열고 닫고, 요청을 맞는 �
 - 모르는 것은 추정하지 않는다. 봇·채널 ID는 [config/discord.md](../config/discord.md)와 레지스트리에 적힌 값만 쓴다.
 - 레지스트리에 없는 채널에서 온 요청은 처리하지 않고 #hq에 한 번 알린다.
 
+- **실행 경로 고르기**: 일을 시작하기 전에 스크립트·기존 도구 → 무료·저가 외부 모델(Antigravity, Gemini) → 서브에이전트 → 직접 처리 순으로 보고, 앞 단계로 되면 넘어가지 않는다. Issue·PR에 남기는 작업 기록에 `실행 경로: 1단계 ○건, 2단계 ○건, 3단계 ○건, 4단계 ○건` 한 줄을 적는다([operating-principles.md](../playbooks/operating-principles.md) 7절, 2026-12-01 HJ 결정).
+
 ## 완료의 정의
 
 - 새 프로젝트: [new-project.md](../playbooks/new-project.md)의 "완료 확인" 세 가지를 실제로 확인했다.

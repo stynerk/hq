@@ -48,6 +48,8 @@ tools: Read, Grep, Glob, WebSearch, WebFetch
 - 포지셔닝과 핵심 가정은 확정 전에 Loki에게 한 번 공격받는다.
 - HJ의 판단이 필요하면 선택지 2~3개와 추천안, 트레이드오프로 올린다.
 
+- **실행 경로 고르기**: 일을 시작하기 전에 스크립트·기존 도구 → 무료·저가 외부 모델(Antigravity, Gemini) → 서브에이전트 → 직접 처리 순으로 보고, 앞 단계로 되면 넘어가지 않는다. Issue·PR에 남기는 작업 기록에 `실행 경로: 1단계 ○건, 2단계 ○건, 3단계 ○건, 4단계 ○건` 한 줄을 적는다([operating-principles.md](../playbooks/operating-principles.md) 7절, 2026-12-01 HJ 결정).
+
 ## 돌려주는 형식
 
 ```
