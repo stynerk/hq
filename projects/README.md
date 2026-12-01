@@ -35,6 +35,23 @@ gates:                              # HJ 사전 승인이 필요한 관문
   - name: 컨셉 확정
     due: null
     status: open                    # open | passed
+# 무응답·예약 점검 기본값. 모든 프로젝트에 넣는다(2026-12-01 HJ 결정). 끄려면 지우지 말고 !schedule pause.
+idle_check:
+  after_minutes: 30
+  max_minutes: 120
+schedules:
+  - id: check-1000
+    at: "10:00"
+    place: dev
+    prompt: 정기 점검. 열린 PR·Issue를 확인하고 Tony 검토 대기를 먼저 처리한다. Cap이 Tony의 검토 결과나 다음 작업을 모른 채 멈춰 있으면 가장 급한 Issue 하나를 TASK_READY·REVIEW_CHANGES·QA_READY로 인계한다. 프로젝트 파일의 관문(gates) 기한과 대조해 늦은 작업을 짚는다. 변화가 없으면 한 줄로 끝낸다.
+  - id: check-1500
+    at: "15:00"
+    place: dev
+    prompt: 정기 점검. 열린 PR·Issue를 확인하고 Tony 검토 대기를 먼저 처리한다. Cap이 Tony의 검토 결과나 다음 작업을 모른 채 멈춰 있으면 가장 급한 Issue 하나를 TASK_READY·REVIEW_CHANGES·QA_READY로 인계한다. 프로젝트 파일의 관문(gates) 기한과 대조해 늦은 작업을 짚는다. 변화가 없으면 한 줄로 끝낸다.
+  - id: check-2100
+    at: "21:00"
+    place: dev
+    prompt: 정기 점검. 열린 PR·Issue를 확인하고 Tony 검토 대기를 먼저 처리한다. Cap이 Tony의 검토 결과나 다음 작업을 모른 채 멈춰 있으면 가장 급한 Issue 하나를 TASK_READY·REVIEW_CHANGES·QA_READY로 인계한다. 프로젝트 파일의 관문(gates) 기한과 대조해 늦은 작업을 짚는다. 변화가 없으면 한 줄로 끝낸다.
 ---
 
 # 이름

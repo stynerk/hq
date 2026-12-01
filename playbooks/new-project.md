@@ -10,7 +10,7 @@ HJ가 #hq에서 `!project new <slug> <owner/repo>`라고 하면 총괄이 아래
 
 ## 1. 레지스트리
 
-`projects/<slug>.md`를 [projects/README.md](../projects/README.md)의 형식으로 만든다. 페르소나 이름을 HJ가 정하지 않았으면 "서비스PM", "개발PM"으로 둔다. hq `main`에 커밋한다.
+`projects/<slug>.md`를 [projects/README.md](../projects/README.md)의 형식으로 만든다. 페르소나 이름을 HJ가 정하지 않았으면 "서비스PM", "개발PM"으로 둔다. 무응답 점검(30분)과 예약 점검(10:00·15:00·21:00, dev 스레드) 기본값을 README 형식 그대로 넣는다(2026-12-01 HJ 결정: 모든 프로젝트 공통). hq `main`에 커밋한다.
 
 ## 2. 저장소
 
