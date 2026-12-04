@@ -3,17 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { AppServer, chunks, codexCommand } from './rpc.mjs';
 import { configuredPath, dpapi, isMac, macDiscordToken, readMacEnv } from '../shared/host-settings.mjs';
 import {Registry, locate} from '../shared/registry.mjs';
 import {classify, ExchangeCounter, refreshProjectRoute} from '../shared/routing.mjs';
 import {LaneJobs} from '../shared/lane-jobs.mjs';
-import {executionContext, trustedAttachmentSource, canRequestApproval, permissionsResponse} from './policy.mjs';
+import {executionContext, trustedAttachmentSource, canRequestApproval, permissionsResponse, OUTSIDE_PATH_TOOL, outsidePathTool, outsidePathCommand, canApproveOutsidePath} from './policy.mjs';
 import { configureRouting, ProfileServers, selectProfile, profileSessionKey, isUsageLimit } from './profiles.mjs';
-import { openThread } from './sessions.mjs';
+import {assertThreadPolicy, openThread} from './sessions.mjs';
 import { startWatchdog, discordReady } from '../shared/watchdog.mjs';
-import { AttachmentStore, attachmentList } from './attachments.mjs';
+import {AttachmentStore, attachmentList, stageAttachmentFiles} from './attachments.mjs';
+import {macWorkspaceThreadOptions, validateOutsidePath} from './workspace-profile.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const settings = isMac ? readMacEnv() : {};
@@ -25,6 +27,7 @@ fs.mkdirSync(privateDir, {recursive: true});
 const configPath = path.join(privateDir, 'config.json');
 const statePath = path.join(privateDir, 'state.json');
 const workspace = hqRoot;
+const accountHome = os.homedir();
 const readJSON = (p, fallback) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return fallback; throw e; } };
 function save(p, value) { fs.writeFileSync(p + '.tmp', JSON.stringify(value, null, 2)); fs.renameSync(p + '.tmp', p); }
 const check = process.argv.includes('--check');
@@ -35,12 +38,28 @@ const routing = configureRouting(savedRouting, {accountsRoot: configuredPath('CO
 if (routing !== savedRouting) save(routingPath, routing);
 const executable = configuredPath('CODEX_EXECUTABLE', settings);
 const command = codexCommand({env: {...process.env, CODEX_EXECUTABLE: executable}});
-const rpc = new ProfileServers(routingPath, home => new AppServer(command, {env: {CODEX_HOME: home}}));
+const rpc = new ProfileServers(routingPath, home => new AppServer(command,
+  {env: {CODEX_HOME: home}, experimentalApi: isMac}));
+function sensitiveAccountRoots() {
+  const current = rpc.routing();
+  const accounts = Object.values(current.profiles ?? {});
+  return [current.managedAccountsRoot,
+    ...accounts.flatMap(account => [account?.home, ...(Array.isArray(account?.homes) ? account.homes : [])])].filter(Boolean);
+}
+const pathPolicy = candidate => validateOutsidePath({...candidate, home: accountHome, privateDir, hqRoot,
+  sensitiveRoots: sensitiveAccountRoots()});
+function threadOptions({cwd, readOnly, attachmentDirectory, grant}) {
+  if (isMac) return macWorkspaceThreadOptions({home: accountHome, cwd, hqRoot, privateDir,
+    sensitiveRoots: sensitiveAccountRoots(), readOnly, attachmentDirectory, grant});
+  return {cwd, sandbox: readOnly ? 'read-only' : 'workspace-write', approvalPolicy: readOnly ? 'never' : 'on-request', approvalsReviewer: 'auto_review'};
+}
 await rpc.initialize();
 const account = await rpc.request('account/read', {refreshToken: false});
 if (!account.account) throw new Error(`Codex 로그인이 필요합니다: ${isMac ? 'codex' : 'codex.cmd'} login`);
 if (check) {
-  const t = await rpc.request('thread/start', {cwd: workspace, sandbox: 'workspace-write', approvalPolicy: 'on-request', ephemeral: true});
+  const options = {...threadOptions({cwd: workspace, readOnly: false}), ephemeral: true};
+  const t = await rpc.request('thread/start', options);
+  assertThreadPolicy(t, options);
   console.log(JSON.stringify({appServer: 'ok', accountType: account.account.type, thread: !!t.thread.id, workspace}));
   rpc.close(); process.exit(0);
 }
@@ -61,12 +80,56 @@ const approvals = new Map();
 const send = async (channel, text, extra = {}) => {
   for (const content of chunks(text)) await channel.send({content, allowedMentions: {parse: []}, ...extra});
 };
+const approvalButtons = key => new ActionRowBuilder().addComponents(
+  new ButtonBuilder().setCustomId(`approve:${key}`).setLabel('이번 요청 허용').setStyle(ButtonStyle.Success),
+  new ButtonBuilder().setCustomId(`deny:${key}`).setLabel('거절').setStyle(ButtonStyle.Danger));
+const pathToolReply = (id, success, text) => rpc.respond(id, {success, contentItems: [{type: 'inputText', text}]});
+function cleanupAttachmentFiles(cleanup) {
+  try { cleanup?.(); } catch { console.error('Cap 첨부 작업 파일을 정리하지 못했습니다.'); }
+}
+function finishCanceledApproval(entry) {
+  if (entry.id === undefined) return;
+  const response = entry.pathRequest ? pathToolReply(entry.id, false, '경로 승인 요청이 취소되었습니다.') :
+    rpc.respond(entry.id, {decision: 'cancel'});
+  void response.catch(() => {});
+}
 function clearApprovals(threadId) {
   for (const [key, entry] of approvals) {
     if (threadId && entry.threadId !== threadId) continue;
     clearTimeout(entry.timer);
-    try { rpc.respond(entry.id, {decision: 'cancel'}); } catch {}
+    finishCanceledApproval(entry);
     approvals.delete(key);
+  }
+}
+function clearLanePathApprovals(lane) {
+  for (const [key, entry] of approvals) {
+    if (entry.lane !== lane) continue;
+    clearTimeout(entry.timer);
+    approvals.delete(key);
+    finishCanceledApproval(entry);
+  }
+}
+async function showPathApproval({id, lane, m, route, active, grant: requested}) {
+  const grant = pathPolicy(requested);
+  const reg = registry.get();
+  const channel = m.channel;
+  const key = crypto.randomBytes(10).toString('hex');
+  const entry = {id, pathRequest: true, grant, ownerId: reg.ownerId, lane, epoch: lane.epoch,
+    channelId: channel.id, active, m, route, threadId: active?.threadId};
+  entry.timer = setTimeout(() => {
+    if (!approvals.delete(key)) return;
+    finishCanceledApproval(entry);
+    void send(channel, '경로 승인 시간이 지나 요청을 취소했습니다.').catch(() => {});
+  }, 5 * 60 * 1000);
+  approvals.set(key, entry);
+  try {
+    await send(channel, `Cap 외부 경로 승인 · ${grant.access === 'write' ? '읽기·쓰기' : '읽기'} · 한 요청\n${JSON.stringify(grant.path)}`,
+      {components: [approvalButtons(key)]});
+  } catch (error) {
+    if (approvals.delete(key)) {
+      clearTimeout(entry.timer);
+      throw error;
+    }
   }
 }
 rpc.on('disconnected', profile => {
@@ -74,6 +137,7 @@ rpc.on('disconnected', profile => {
   for (const lane of jobs.lanes.values()) {
     if (lane.active?.profile !== profile) continue;
     if (lane.active.typing) clearInterval(lane.active.typing);
+    cleanupAttachmentFiles(lane.active.cleanup);
     void send(lane.active.channel, runtimeStatus).catch(() => {});
     clearApprovals(lane.active.threadId); lane.active = null; lane.queue.length = 0;
   }
@@ -87,7 +151,23 @@ rpc.on('request', msg => {
 });
 async function handleRequest(msg) {
   const {id, method, params: p} = msg;
-  const active = jobs.find(p.threadId)?.active;
+  const lane = jobs.find(p?.threadId);
+  const active = lane?.active;
+  if (method === 'item/tool/call' && p?.tool === OUTSIDE_PATH_TOOL) {
+    const args = p.arguments;
+    if (!isMac || !active || active.readOnly || active.grant || active.pathAsked ||
+        msg.profile !== active.profile || p.turnId !== active.turnId || active.epoch !== lane.epoch ||
+        !args || Object.keys(args).length !== 2 || !Object.hasOwn(args, 'path') || !Object.hasOwn(args, 'access')) {
+      return pathToolReply(id, false, '이 요청에는 추가 경로 승인을 사용할 수 없습니다.');
+    }
+    active.pathAsked = true;
+    try { await showPathApproval({id, lane, active, m: active.m, route: active.route, grant: args}); }
+    catch { await pathToolReply(id, false, '경로를 검증하거나 승인 요청을 표시하지 못했습니다.'); }
+    return;
+  }
+  if (isMac && ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(method)) {
+    return rpc.respond(id, {decision: 'decline'});
+  }
   if (active && !canRequestApproval(active) && ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(method)) { rpc.respond(id, {decision: 'decline'}); return; }
   if (active && msg.profile === active.profile && p.threadId === active.threadId && ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(method)) {
     const key = crypto.randomBytes(10).toString('hex');
@@ -98,12 +178,11 @@ async function handleRequest(msg) {
     }, 5 * 60 * 1000);
     const channel = active.channel;
     approvals.set(key, {id, timer, threadId: p.threadId, channelId: channel.id});
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`approve:${key}`).setLabel('이번 요청 허용').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`deny:${key}`).setLabel('거절').setStyle(ButtonStyle.Danger));
     const detail = JSON.stringify({command: p.command, cwd: p.cwd, reason: p.reason, grantRoot: p.grantRoot});
-    await send(channel, `Codex 승인 요청\n${detail.slice(0, 1500)}`, {components: [row]});
-  } else if (method === 'item/permissions/requestApproval') rpc.respond(id, permissionsResponse(active, p));
+    await send(channel, `Codex 승인 요청\n${detail.slice(0, 1500)}`, {components: [approvalButtons(key)]});
+  } else if (method === 'item/permissions/requestApproval') {
+    rpc.respond(id, permissionsResponse(isMac ? null : active, p));
+  }
   else if (method === 'mcpServer/elicitation/request') rpc.respond(id, {action: 'decline', content: null});
   else if (method === 'item/tool/requestUserInput') {
     rpc.respond(id, {answers: {}});
@@ -114,16 +193,22 @@ rpc.on('notification', msg => {
   void handleNotification(msg).catch(() => { lastError = 'Discord 응답 전송 실패'; console.error(lastError); });
 });
 async function handleNotification({method, params: p, profile}) {
-  const lane = jobs.find(p.threadId);
+  const lane = jobs.find(p?.threadId);
   const active = lane?.active;
   if (!active || profile !== active.profile || p.threadId !== active.threadId) return;
+  if (method === 'turn/started') active.turnId = p.turn.id;
   if (method === 'item/completed' && p.item.type === 'agentMessage') active.messages.set(p.item.id, p.item.text);
   if (method === 'turn/completed') {
     const done = active; clearApprovals(done.threadId);
     if (done.typing) clearInterval(done.typing);
+    cleanupAttachmentFiles(done.cleanup);
+    if (done.grant) void rpc.request('thread/unsubscribe', {threadId: done.threadId}).catch(() => {});
     const answer = [...done.messages.values()].join('\n\n');
-    if (p.turn.status === 'failed' && isUsageLimit(p.turn.error) && !done.retried) {
+    if (p.turn.status === 'failed' && isUsageLimit(p.turn.error) && !done.retried && !done.grant && !done.pathAsked) {
       lane.active = null; void failover(done.m, done.route, lane, p.turn.error); return;
+    }
+    if (done.nextGrant && p.turn.status === 'completed' && done.epoch === lane.epoch) {
+      lane.queue.unshift({m: done.m, route: done.route, grant: done.nextGrant});
     }
     try {
     await send(done.channel, answer || (p.turn.status === 'interrupted' ? '작업을 중지했습니다.' : p.turn.error?.message || '작업을 완료했습니다.'));
@@ -149,20 +234,48 @@ async function startDiscord() {
   try { await bot.login(token); client = bot; } catch { bot.destroy(); runtimeStatus = 'Discord 로그인 실패: 토큰과 Message Content Intent를 확인하세요'; throw new Error(runtimeStatus); }
 }
 async function handleInteraction(i) {
-  if (!i.isButton() || i.user.id !== registry.get().ownerId) return;
+  const reg = registry.get();
+  if (!i.isButton() || reg.errors.length || registry.lastError || i.user.id !== reg.ownerId) return;
   const [action, key] = i.customId.split(':');
   const entry = approvals.get(key);
   if (!entry || entry.channelId !== i.channelId || !['approve', 'deny'].includes(action)) {
     await i.reply({content: '만료된 승인 요청입니다.', flags: 64}); return;
   }
   clearTimeout(entry.timer); approvals.delete(key);
+  if (entry.pathRequest) {
+    if (!canApproveOutsidePath(entry, {userId: i.user.id, ownerId: reg.ownerId, channelId: i.channelId})) {
+      finishCanceledApproval(entry);
+      return i.update({content: '만료된 경로 승인 요청입니다.', components: []});
+    }
+    let grant;
+    try { if (action === 'approve') grant = pathPolicy(entry.grant); } catch {}
+    const valid = grant && grant.path === entry.grant.path && grant.access === entry.grant.access;
+    if (!valid) {
+      finishCanceledApproval(entry);
+      return i.update({content: action === 'deny' ? '거절했습니다.' : '경로가 바뀌어 승인을 취소했습니다.', components: []});
+    }
+    try { await i.update({content: '승인했습니다. 지정 경로로 한 번만 실행합니다.', components: []}); }
+    catch (error) { finishCanceledApproval(entry); throw error; }
+    if (entry.lane.epoch !== entry.epoch || (entry.active && entry.lane.active !== entry.active)) {
+      finishCanceledApproval(entry);
+      return;
+    }
+    if (entry.active) {
+      entry.active.nextGrant = {...grant, ownerId: entry.ownerId};
+      await pathToolReply(entry.id, true, 'HJ가 경로를 승인했습니다. 이 턴을 끝내면 브리지가 원래 요청을 승인된 별도 실행으로 이어갑니다.');
+    } else {
+      entry.lane.queue.unshift({m: entry.m, route: entry.route, grant: {...grant, ownerId: entry.ownerId}});
+      drain(entry.lane);
+    }
+    return;
+  }
   rpc.respond(entry.id, {decision: action === 'approve' ? 'accept' : 'decline'});
   await i.update({content: action === 'approve' ? '승인했습니다.' : '거절했습니다.', components: []});
 }
 function drain(lane) {
   if (lane.active || lane.starting) return;
   const next = lane.queue.shift();
-  if (next) void executeMessage(next.m, next.route, lane).catch(() => {});
+  if (next) void executeMessage(next.m, next.route, lane, {grant: next.grant}).catch(() => {});
 }
 async function handleMessage(m) {
   const reg = registry.get();
@@ -186,16 +299,34 @@ async function handleMessage(m) {
     if (route.text === '!status') return send(m.channel, `${runtimeStatus}\n프로젝트: ${laneId}\n작업 폴더: ${route.project?.localPath || hqRoot}\n작업 중: ${!!lane.active || lane.starting} / 대기: ${lane.queue.length}`);
     if (route.text === '!stop') {
       const active = jobs.stop(laneId).active;
+      clearLanePathApprovals(lane);
       if (active?.turnId) await rpc.request('turn/interrupt', {threadId: active.threadId, turnId: active.turnId});
       return send(m.channel, '이 프로젝트의 대기 작업을 취소하고 진행 중인 작업에 중지를 요청했습니다.');
     }
     if (route.text === '!new') {
       if (lane.active || lane.starting) return send(m.channel, '먼저 !stop으로 작업을 중지하세요.');
+      clearLanePathApprovals(lane);
       for (const key of Object.keys(state.sessions)) if (key.startsWith(`${laneId}|${m.channel.id}|`)) delete state.sessions[key];
       for (const mode of ['read','write']) attachmentStore.clear(`${laneId}|${m.channel.id}|${mode}|owner:${reg.ownerId}|bot:${reg.codexBotId}`);
       save(statePath, state); return send(m.channel, '이 채널의 세션과 첨부 참조를 초기화했습니다.');
     }
-    return send(m.channel, '!status / !new / !stop — 프로젝트 채널에서는 @Codex_bot 또는 !codex로 호출하세요.');
+    if (isMac && /^!path(?:\s|$)/.test(route.text)) {
+      const request = outsidePathCommand(route.text);
+      const where = locate(reg, m.channel);
+      if (!request || !where || route.scope !== 'project' || m.author.id !== reg.ownerId || m.author.bot) {
+        return send(m.channel, '등록된 프로젝트 채널에서 HJ가 !path read|write /절대/경로를 첫 줄에, 요청 내용을 다음 줄에 적어 주세요.');
+      }
+      if ([...approvals.values()].some(entry => entry.lane === lane)) return send(m.channel, '이 프로젝트에서 이미 경로 승인을 기다리고 있습니다.');
+      try {
+        await showPathApproval({lane, m, grant: request.grant, route: {
+          kind: 'chat', lane: where.project.slug, role: 'dev-pm', mode: 'owner',
+          project: where.project, place: where.kind, text: request.task,
+        }});
+      } catch { await send(m.channel, '경로를 검증하거나 승인 요청을 표시하지 못했습니다.'); }
+      return;
+    }
+    return send(m.channel, '!status / !new / !stop — 프로젝트 채널에서는 @Codex_bot 또는 !codex로 호출하세요.' +
+      (isMac && route.scope === 'project' ? '\n외부 경로 승인은 !path read|write /절대/경로를 첫 줄에, 작업을 다음 줄에 적어 요청할 수 있습니다.' : ''));
   }
   if (lane.active || lane.starting) {
     if (lane.queue.length >= 20) return send(m.channel, '프로젝트 대기열이 가득 찼습니다. 완료 후 다시 요청하세요.');
@@ -217,37 +348,66 @@ async function failover(m, route, lane, error) {
   lane.starting = false;
   return executeMessage(m, route, lane, {retried: true});
 }
-async function executeMessage(m, route, lane, {retried = false} = {}) {
+async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
   lane.starting = true;
   const epoch = lane.epoch;
+  let cleanup;
   try {
     const reg = registry.get();
     route = refreshProjectRoute(route, reg, m.channel);
-    const ctx = executionContext(route, reg);
-    const key = `${route.lane}|${m.channel.id}|${ctx.sandbox === 'read-only' ? 'read' : 'write'}`;
+    const ctx = executionContext(route, reg, {bridgePathPolicy: isMac, approvedPath: grant?.path});
+    const readOnly = ctx.sandbox === 'read-only';
+    if (grant && (!isMac || readOnly || reg.ownerId !== grant.ownerId || registry.lastError)) {
+      throw new Error('승인한 실행 범위를 유지할 수 없어 요청을 취소했습니다.');
+    }
+    const key = `${route.lane}|${m.channel.id}|${readOnly ? 'read' : 'write'}`;
     const attachmentScope = `${key}|owner:${reg.ownerId}|bot:${reg.codexBotId}`;
-    const prepared = await attachmentStore.prepare(m, attachmentScope, ctx.text, source => trustedAttachmentSource(source, reg, route));
+    const prompt = grant ? `${ctx.text}\n\n[브리지가 승인한 외부 경로]\n${JSON.stringify({path: grant.path, access: grant.access})}` : ctx.text;
+    const prepared = await attachmentStore.prepare(m, attachmentScope, prompt,
+      source => trustedAttachmentSource(source, reg, route), isMac ? stageAttachmentFiles : undefined);
+    cleanup = prepared.cleanup;
     if (prepared.errors.length) await send(m.channel, '첨부 처리 실패:\n' + prepared.errors.join('\n'));
     if (prepared.blocked || epoch !== lane.epoch) return;
-    const opts = {$profile: 'business', cwd: ctx.cwd, sandbox: ctx.sandbox, approvalPolicy: ctx.sandbox === 'read-only' ? 'never' : 'on-request', approvalsReviewer: 'auto_review', developerInstructions: ctx.developerInstructions};
-    const opened = await openThread(rpc, state.sessions, key, opts, () => save(statePath, state));
+    if (grant && (registry.get().ownerId !== grant.ownerId || registry.lastError)) {
+      throw new Error('승인한 실행 범위를 유지할 수 없어 요청을 취소했습니다.');
+    }
+    const validation = grant && pathPolicy({path: grant.path, access: grant.access});
+    if (validation && (validation.path !== grant.path || validation.access !== grant.access)) {
+      throw new Error('승인한 경로가 바뀌어 요청을 취소했습니다.');
+    }
+    const opts = {$profile: 'business', ...threadOptions({cwd: ctx.cwd, readOnly, attachmentDirectory: prepared.attachmentDirectory, grant: validation}),
+      developerInstructions: ctx.developerInstructions};
+    let opened;
+    if (grant) {
+      const result = await rpc.request('thread/start', {...opts, ephemeral: true});
+      assertThreadPolicy(result, opts);
+      opened = {threadId: result.thread.id};
+    } else {
+      // Start fresh macOS sessions once so the named profile can scope attachments from the first turn.
+      const sessionKey = isMac ? `${key}|work-policy` : key;
+      opened = await openThread(rpc, state.sessions, sessionKey,
+        {...opts, ...(isMac && !readOnly ? {dynamicTools: [outsidePathTool]} : {})}, () => save(statePath, state));
+    }
     if (opened.reset) await send(m.channel, '이전 대화를 이 계정에서 찾지 못해 새 대화로 시작합니다. 진행 중이던 작업은 Issue·PR 기준으로 이어 갑니다.');
     if (epoch !== lane.epoch) return;
-    const active = {m, route, retried, profile: 'business', readOnly: ctx.sandbox === 'read-only', sandbox: ctx.sandbox, key, threadId: state.sessions[key], channel: m.channel, messages: new Map(), turnId: null};
+    const active = {m, route, retried, profile: 'business', readOnly, sandbox: ctx.sandbox, bridgePathPolicy: isMac,
+      threadId: opened.threadId, channel: m.channel, messages: new Map(), turnId: null, cleanup, grant, epoch};
     lane.active = active;
     await m.channel.sendTyping();
     if (epoch !== lane.epoch) { lane.active = null; return; }
     active.typing = setInterval(() => {void m.channel.sendTyping().catch(() => {});}, 8000);
     const result = await rpc.request('turn/start', {threadId: active.threadId, input: prepared.input});
     active.turnId = result.turn.id;
+    cleanup = null;
     if (epoch !== lane.epoch && lane.active === active) await rpc.request('turn/interrupt', {threadId: active.threadId, turnId: active.turnId});
   } catch (e) {
+    if (lane.active) clearApprovals(lane.active.threadId);
     if (lane.active?.typing) clearInterval(lane.active.typing);
     lane.active = null;
     // failover가 끝날 때까지 기다린다. 그 안의 재시도가 대기열을 직접 이어 가므로 아래 finally는 건너뛴다.
-    if (isUsageLimit(e) && !retried) { lane.starting = false; await failover(m, route, lane, e); return; }
+    if (isUsageLimit(e) && !retried && !grant) { lane.starting = false; await failover(m, route, lane, e); return; }
     await send(m.channel, `Codex 요청 실패: ${e.message}\n세션 오류라면 !new로 초기화하세요.`);
-  } finally { if (lane.starting) { lane.starting = false; drain(lane); } }
+  } finally { cleanupAttachmentFiles(cleanup); if (lane.starting) { lane.starting = false; drain(lane); } }
 }
 
 const setupKey = crypto.randomBytes(24).toString('hex');
@@ -306,6 +466,6 @@ if (config) {
 }
 // 디스코드 설정이 있을 때만 연결을 감시한다. 끊긴 채 살아 있으면 끝내고 run.ps1이 다시 띄운다.
 if (config) startWatchdog({isReady: () => discordReady(client), exit: () => { process.exitCode = 1; shutdown(); }});
-function shutdown() { clearApprovals(); for (const lane of jobs.lanes.values()) { if (lane.active?.typing) clearInterval(lane.active.typing); lane.queue.length = 0; } client?.destroy(); rpc.close(); server.close(); process.exit(process.exitCode || 0); }
+function shutdown() { clearApprovals(); for (const lane of jobs.lanes.values()) { if (lane.active?.typing) clearInterval(lane.active.typing); cleanupAttachmentFiles(lane.active?.cleanup); lane.queue.length = 0; } client?.destroy(); rpc.close(); server.close(); process.exit(process.exitCode || 0); }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
 

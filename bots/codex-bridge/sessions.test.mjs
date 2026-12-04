@@ -38,3 +38,19 @@ test('other resume errors are not swallowed', async () => {
   assert.equal(s.k, 'old');
   assert.equal(isMissingThread(new Error('usage limit reached')), false);
 });
+test('macOS named profile is checked before persisting or using a thread', async () => {
+  const opts = {cwd: '/work', permissions: 'expected', approvalPolicy: 'never', approvalsReviewer: 'auto_review', dynamicTools: []};
+  const s = {};
+  await assert.rejects(openThread(fakeRpc(), s, 'k', opts), /샌드박스/);
+  assert.deepEqual(s, {});
+
+  const calls = [];
+  const rpc = {async request(method, params) {
+    calls.push(params);
+    return {thread: {id: 'safe'}, cwd: '/work', activePermissionProfile: {id: 'expected'}, approvalPolicy: 'never', approvalsReviewer: 'auto_review'};
+  }};
+  assert.equal((await openThread(rpc, s, 'k', opts)).threadId, 'safe');
+  assert.equal((await openThread(rpc, s, 'k', opts)).threadId, 'safe');
+  assert.ok(Object.hasOwn(calls[0], 'dynamicTools'));
+  assert.ok(!Object.hasOwn(calls[1], 'dynamicTools'));
+});

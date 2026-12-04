@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {AttachmentStore, refersToPDF, validateAttachmentURL} from './attachments.mjs';
+import {AttachmentStore, refersToPDF, stageAttachmentFiles, validateAttachmentURL} from './attachments.mjs';
 import {channelInput, conversationKey, AppServer} from './rpc.mjs';
 
 const PDF = Buffer.from('%PDF-1.7\nfixture data for transport testing\n%%EOF');
@@ -35,6 +35,31 @@ test('PDF download provides an existing safe local path in the exact agent input
   assert.ok(result.input[0].text.includes(f.path.replaceAll('\\','\\\\')));
   assert.ok(result.prompt.includes('로컬에 다운로드'));
   assert.equal(fs.readFileSync(store.manifestPath,'utf8').includes('signature'),false,'do not persist signed CDN URLs');
+});
+
+test('scoped turns expose only staged attachments and leave the cache available after cleanup',{skip:process.platform === 'win32'},async t=>{
+  const store=fixture(t);
+  const stage=(files,options)=>stageAttachmentFiles(files,{...options,home:store.root});
+  const plain=await store.prepare(message('99','thread-a',[]),'s','일반 요청',allowed,stage);
+  const original=message('100','thread-a',[file('a','문서.pdf')]);
+  const prepared=await store.prepare(original,'s','문서를 읽어줘',allowed,stage);
+  const cached=store.entries.s[0].path;
+  const staged=prepared.files[0].path;
+  try {
+    assert.equal(prepared.attachmentDirectory,plain.attachmentDirectory);
+    assert.ok(staged.startsWith(plain.attachmentDirectory+path.sep));
+    assert.notEqual(staged,cached);
+    assert.deepEqual(fs.readFileSync(staged),PDF);
+    assert.ok(prepared.prompt.includes(staged));
+    assert.ok(!prepared.prompt.includes(cached));
+  } finally { prepared.cleanup(); }
+  assert.ok(!fs.existsSync(staged));
+  assert.ok(fs.existsSync(cached));
+
+  const protectedFile=message('101','thread-a',[file('b','.env.local')]);
+  const blocked=await store.prepare(protectedFile,'s','',allowed,stage);
+  assert.equal(blocked.blocked,true);
+  assert.deepEqual(blocked.files,[]);
 });
 
 test('previous PDF survives restart; multiple PDFs in newest message are retained; threads stay isolated',async t=>{

@@ -4,16 +4,31 @@
 // 작업 상태는 GitHub Issue·PR에 있으므로 대화 맥락이 끊겨도 작업은 이어진다.
 export const isMissingThread = e => /no rollout found|thread not found/i.test(String(e?.message || e));
 
+export function assertThreadPolicy(result, options) {
+  if (!options.permissions) return;
+  const required = options.approvalPolicy;
+  const actual = result?.approvalPolicy;
+  const matches = required === 'never' ? actual === required :
+    Object.entries(required.granular).every(([key, value]) => actual?.granular?.[key] === value);
+  if (result?.activePermissionProfile?.id !== options.permissions || !matches ||
+      result?.approvalsReviewer !== options.approvalsReviewer || result?.cwd !== options.cwd) {
+    throw new Error('Codex 앱 서버가 요청한 샌드박스 권한과 승인 설정을 확인하지 못했습니다.');
+  }
+}
+
 /** @returns {Promise<{threadId: string, reset: boolean}>} reset=true면 저장된 대화를 찾지 못해 새로 열었다. */
 export async function openThread(rpc, sessions, key, opts, persist = () => {}) {
   const start = async () => {
     const result = await rpc.request('thread/start', opts);
+    assertThreadPolicy(result, opts);
     sessions[key] = result.thread.id; persist();
     return sessions[key];
   };
   if (!sessions[key]) return {threadId: await start(), reset: false};
   try {
-    await rpc.request('thread/resume', {threadId: sessions[key], ...opts});
+    const {dynamicTools, ...resumeOpts} = opts;
+    const result = await rpc.request('thread/resume', {threadId: sessions[key], ...resumeOpts});
+    assertThreadPolicy(result, resumeOpts);
     return {threadId: sessions[key], reset: false};
   } catch (e) {
     if (!isMissingThread(e)) throw e;
