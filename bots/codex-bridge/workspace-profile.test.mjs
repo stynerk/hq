@@ -24,6 +24,9 @@ test('macOS workspace profile denies protected paths and restricts native privil
   assert.equal(profile.filesystem[':tmpdir'], 'deny');
   assert.equal(profile.filesystem['/Users/fixture/work/hq/bots/.env'], 'deny');
   assert.equal(profile.filesystem['/Users/fixture/bridge-state'], 'deny');
+  assert.equal(profile.filesystem['/Users/fixture/.config/gh'], 'read');
+  assert.equal(profile.filesystem['/Users/fixture/.config/rclone'], 'deny');
+  assert.equal(profile.network.enabled, true);
   assert.equal(options.approvalPolicy.granular.request_permissions, false);
   assert.equal(options.approvalsReviewer, 'auto_review');
 
@@ -31,6 +34,8 @@ test('macOS workspace profile denies protected paths and restricts native privil
   const readProfile = read.config.permissions[read.permissions];
   assert.equal(readProfile.filesystem[':workspace_roots']['.'], 'read');
   assert.equal(readProfile.workspace_roots, undefined);
+  assert.equal(readProfile.filesystem['/Users/fixture/.config/gh'], 'deny');
+  assert.equal(readProfile.network?.enabled ?? false, false);
   assert.equal(read.approvalPolicy, 'never');
   assert.throws(() => macWorkspaceThreadOptions({...fixture, cwd: '/Users/fixture/work-alias'}), /실제 폴더/);
   assert.throws(() => macWorkspaceThreadOptions({...fixture,
@@ -47,7 +52,8 @@ test('outside path approvals bind the canonical path and requested access', t =>
   const privateDir = path.join(home, 'bridge-state');
   const attachmentRoot = path.join(home, '.hq-cap-attachments');
   const staging = path.join(attachmentRoot, '0'.repeat(64));
-  for (const dir of [hqRoot, outside, privateDir, staging]) mkdirSync(dir, {recursive: true});
+  const githubConfig = path.join(home, '.config', 'gh');
+  for (const dir of [hqRoot, outside, privateDir, staging, path.dirname(githubConfig)]) mkdirSync(dir, {recursive: true});
   const file = path.join(outside, 'notes.txt');
   const attachment = path.join(staging, 'notes.pdf');
   for (const fixtureFile of [file, attachment]) writeFileSync(fixtureFile, 'fixture');
@@ -61,7 +67,7 @@ test('outside path approvals bind the canonical path and requested access', t =>
   assert.deepEqual(validate(newFile), {path: newFile, access: 'write'});
   assert.throws(() => validate(newFile, 'read'), /실제 경로/);
   for (const target of [
-    '/', '/Users', home, hqRoot, privateDir, path.join(home, '.config'),
+    '/', '/Users', home, hqRoot, privateDir, path.dirname(githubConfig), githubConfig, path.join(githubConfig, 'config.yml'),
     path.join(outside, '.ENV.LIVE'), path.join(outside, 'certificate.PEM'),
     path.join(outside, 'bots', 'relay', 'private'), path.join(staging, 'previous.pdf'),
     `${outside}/a/../notes.txt`, 'outside/notes.txt', `${outside}/*`,
@@ -77,10 +83,19 @@ test('outside path approvals bind the canonical path and requested access', t =>
   assert.equal(fs[outside], undefined);
   assert.equal(fs[staging], 'read');
   assert.equal(fs[attachmentRoot], undefined);
+  assert.equal(fs[githubConfig], 'read');
+  assert.equal(scoped.config.permissions[scoped.permissions].network.enabled, true);
   assert.throws(() => macWorkspaceThreadOptions({...options, grant: approved, readOnly: true}), /읽기 전용/);
   assert.throws(() => macWorkspaceThreadOptions({...options, attachmentDirectory: outside}), /첨부 세션/);
 
   const base = macWorkspaceThreadOptions(options);
   assert.equal(base.config.permissions[base.permissions].filesystem[file], undefined);
   assert.equal(base.config.permissions[base.permissions].filesystem[staging], undefined);
+
+  symlinkSync(outside, githubConfig);
+  const linked = macWorkspaceThreadOptions(options);
+  const linkedFs = linked.config.permissions[linked.permissions].filesystem;
+  assert.equal(linkedFs[githubConfig], 'deny');
+  assert.equal(linkedFs[outside], 'deny');
+  assert.throws(() => validate(file), /승인할 수 없습니다/);
 });

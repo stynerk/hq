@@ -16,6 +16,7 @@ import {assertThreadPolicy, openThread} from './sessions.mjs';
 import { startWatchdog, discordReady } from '../shared/watchdog.mjs';
 import {AttachmentStore, attachmentList, stageAttachmentFiles} from './attachments.mjs';
 import {macWorkspaceThreadOptions, validateOutsidePath} from './workspace-profile.mjs';
+import {prepareGitTransport} from './git-transport.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const settings = isMac ? readMacEnv() : {};
@@ -28,6 +29,7 @@ const configPath = path.join(privateDir, 'config.json');
 const statePath = path.join(privateDir, 'state.json');
 const workspace = hqRoot;
 const accountHome = os.homedir();
+const gitTransport = isMac ? prepareGitTransport(accountHome) : undefined;
 const readJSON = (p, fallback) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return fallback; throw e; } };
 function save(p, value) { fs.writeFileSync(p + '.tmp', JSON.stringify(value, null, 2)); fs.renameSync(p + '.tmp', p); }
 const check = process.argv.includes('--check');
@@ -50,7 +52,7 @@ const pathPolicy = candidate => validateOutsidePath({...candidate, home: account
   sensitiveRoots: sensitiveAccountRoots()});
 function threadOptions({cwd, readOnly, attachmentDirectory, grant}) {
   if (isMac) return macWorkspaceThreadOptions({home: accountHome, cwd, hqRoot, privateDir,
-    sensitiveRoots: sensitiveAccountRoots(), readOnly, attachmentDirectory, grant});
+    sensitiveRoots: sensitiveAccountRoots(), readOnly, attachmentDirectory, grant, gitTransport});
   return {cwd, sandbox: readOnly ? 'read-only' : 'workspace-write', approvalPolicy: readOnly ? 'never' : 'on-request', approvalsReviewer: 'auto_review'};
 }
 await rpc.initialize();
@@ -383,8 +385,8 @@ async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
       assertThreadPolicy(result, opts);
       opened = {threadId: result.thread.id};
     } else {
-      // Start fresh macOS sessions once so the named profile can scope attachments from the first turn.
-      const sessionKey = isMac ? `${key}|work-policy` : key;
+      // A loaded thread retains its original filesystem policy on resume.
+      const sessionKey = isMac ? `${key}|${readOnly ? 'work-policy' : 'work-policy-v2'}` : key;
       opened = await openThread(rpc, state.sessions, sessionKey,
         {...opts, ...(isMac && !readOnly ? {dynamicTools: [outsidePathTool]} : {})}, () => save(statePath, state));
     }

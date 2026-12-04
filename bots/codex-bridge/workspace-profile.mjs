@@ -15,16 +15,30 @@ const containers = [
   '/', '/Users', '/Volumes', '/private', '/private/tmp', '/private/var', '/tmp', '/var', '/private/var/folders',
   '/System', '/bin', '/sbin', '/usr', '/Library', '/Applications', '/dev', '/etc', '/private/etc',
 ];
+const gitToolchainPaths = [
+  '/opt/homebrew/bin', '/opt/homebrew/Cellar', '/opt/homebrew/opt', '/opt/homebrew/lib', '/opt/homebrew/share',
+  '/Library/Developer/CommandLineTools',
+];
 
 function exactPath(value) {
   return typeof value === 'string' && value.length > 1 && path.isAbsolute(value) &&
     path.normalize(value) === value && !/[\\*?\[\]{}\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value) && !value.endsWith('/');
 }
 
+function pathVariants(target, realpath) {
+  if (!exactPath(target)) throw new Error('Cap 비밀 경로 설정에 절대 경로가 필요합니다.');
+  try {
+    const actual = realpath(target);
+    return actual === target ? [target] : [target, actual];
+  } catch (error) {
+    if (error.code === 'ENOENT') return [target];
+    throw error;
+  }
+}
+
 function policyPaths({home, hqRoot = path.join(home, 'work', 'hq'), privateDir, sensitiveRoots = [], realpath}) {
   const sensitive = [
     path.join(home, '.config', 'rclone'),
-    path.join(home, '.config', 'gh'),
     path.join(home, '.ssh'),
     path.join(home, '.pm2'),
     path.join(home, '.codex'),
@@ -39,17 +53,11 @@ function policyPaths({home, hqRoot = path.join(home, 'work', 'hq'), privateDir, 
     privateDir,
     ...sensitiveRoots,
   ].filter(Boolean);
-  const denies = new Set();
-  for (const target of sensitive) {
-    if (!exactPath(target)) throw new Error('Cap 비밀 경로 설정에 절대 경로가 필요합니다.');
-    denies.add(target);
-    try {
-      if (realpath) denies.add(realpath(target));
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
-  return {denies: [...denies], attachmentRoot: path.join(home, '.hq-cap-attachments')};
+  return {
+    denies: [...new Set(sensitive.flatMap(target => pathVariants(target, realpath)))],
+    githubPaths: pathVariants(path.join(home, '.config', 'gh'), realpath),
+    attachmentRoot: path.join(home, '.hq-cap-attachments'),
+  };
 }
 
 function canonicalTarget(target, access, realpath, lstat) {
@@ -76,10 +84,11 @@ export function validateOutsidePath({path: target, access, home, hqRoot, private
   }
   home = realpath(home);
   const work = path.join(home, 'work');
-  const {denies, attachmentRoot} = policyPaths({home, hqRoot, privateDir, sensitiveRoots, realpath});
+  const {denies, githubPaths, attachmentRoot} = policyPaths({home, hqRoot, privateDir, sensitiveRoots, realpath});
   if (isProtectedWorkPath(target) || overlaps(work, target) ||
       containers.some(boundary => comparable(boundary) === comparable(target)) ||
-      [attachmentRoot, ...denies].some(boundary => overlaps(boundary, target))) {
+      [attachmentRoot, path.join(home, '.hq-cap-git'), ...gitToolchainPaths, ...denies, ...githubPaths]
+        .some(boundary => overlaps(boundary, target))) {
     throw new Error('이 경로는 범위 밖 권한으로 승인할 수 없습니다.');
   }
   try {
@@ -90,7 +99,7 @@ export function validateOutsidePath({path: target, access, home, hqRoot, private
 }
 
 export function macWorkspaceThreadOptions({home, cwd, hqRoot, privateDir, sensitiveRoots, readOnly, grant,
-  attachmentDirectory, realpath = realpathSync.native, lstat = lstatSync}) {
+  attachmentDirectory, gitTransport, realpath = realpathSync.native, lstat = lstatSync}) {
   home = realpath(home);
   const requestedWork = path.join(home, 'work');
   const work = realpath(requestedWork);
@@ -101,7 +110,7 @@ export function macWorkspaceThreadOptions({home, cwd, hqRoot, privateDir, sensit
   }
   if (readOnly && grant) throw new Error('읽기 전용 Cap 세션에서 경로 승인을 사용할 수 없습니다.');
   const options = {home, hqRoot: actualHqRoot, privateDir, sensitiveRoots, realpath};
-  const {denies, attachmentRoot} = policyPaths(options);
+  const {denies, githubPaths, attachmentRoot} = policyPaths(options);
   const permissions = readOnly ? 'hq-work-read' : grant ? 'hq-work-approved' : 'hq-work-write';
   const filesystem = {
     ':minimal': 'read',
@@ -125,13 +134,30 @@ export function macWorkspaceThreadOptions({home, cwd, hqRoot, privateDir, sensit
     const approved = validateOutsidePath({...options, lstat, path: grant.path, access: grant.access});
     filesystem[approved.path] = approved.access;
   }
+  const [githubConfig] = githubPaths;
+  // Keep the existing gh workflow in write lanes without allowing config writes or widening a symlinked path.
+  if (!readOnly && githubPaths.length === 1 && !denies.some(target => overlaps(target, githubConfig))) {
+    filesystem[githubConfig] = 'read';
+  } else {
+    for (const target of githubPaths) filesystem[target] = 'deny';
+  }
+  if (!readOnly) {
+    // macOS's minimal profile cannot run the installed Homebrew Git/GitHub tools by default.
+    for (const target of [...gitToolchainPaths, ...(gitTransport?.readableFiles ?? [])]) filesystem[target] = 'read';
+  }
   for (const target of denies) filesystem[target] = 'deny';
   const profile = {filesystem};
-  if (!readOnly) profile.workspace_roots = {[work]: true};
+  if (!readOnly) {
+    profile.workspace_roots = {[work]: true};
+    profile.network = {enabled: true};
+  }
   return {
     cwd: actualCwd,
     permissions,
-    config: {permissions: {[permissions]: profile}},
+    config: {
+      permissions: {[permissions]: profile},
+      ...(!readOnly && gitTransport ? {shell_environment_policy: {set: gitTransport.environment}} : {}),
+    },
     // Native escalations under auto_review may be granted before a Discord request arrives.
     approvalPolicy: readOnly ? 'never' : {granular: {
       sandbox_approval: false,
