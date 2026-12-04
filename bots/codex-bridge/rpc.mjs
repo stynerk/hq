@@ -17,6 +17,7 @@ export function codexCommand({platform = process.platform, env = process.env, ex
 export class AppServer extends EventEmitter {
   constructor(command = codexCommand(), options = {}) {
     super(); this.seq = 0; this.pending = new Map(); this.closed = false;
+    this.experimentalApi = options.experimentalApi === true;
     this.proc = spawn(command[0], [...command[1], 'app-server', '--listen', 'stdio://'], {
       stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: {...process.env, ...options.env},
     });
@@ -50,7 +51,10 @@ export class AppServer extends EventEmitter {
     });
   }
   async initialize() {
-    await this.request('initialize', {clientInfo: {name: 'local_discord_codex', title: 'Local Discord Codex', version: '1.0.0'}});
+    await this.request('initialize', {
+      clientInfo: {name: 'local_discord_codex', title: 'Local Discord Codex', version: '1.0.0'},
+      ...(this.experimentalApi ? {capabilities: {experimentalApi: true}} : {}),
+    });
     this.send({method: 'initialized'});
   }
   respond(id, result) { this.send({id, result}); }

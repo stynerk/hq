@@ -114,6 +114,13 @@ pm2 start ecosystem.config.cjs --only tony,cap
 
 PM2의 앱 이름은 Claude 릴레이가 `tony`, Codex 브리지가 `cap`이다. Thanos는 같은 Claude 릴레이 진입점을 사용하는 별도 `thanos` 앱이다.
 
+### Cap 작업 경로와 승인 (macOS)
+
+- Cap 작업 모드는 `~/work`의 일반 파일을 읽고 쓴다. 비밀 파일과 봇 비공개 경로는 승인된 외부 경로 안에서도 차단한다. 등록 프로젝트의 실제 작업 디렉터리는 `~/work` 아래에 있어야 한다.
+- 외부 경로가 필요하면 Cap이 같은 채널에 승인 버튼을 올린다. HJ가 직접 요청할 때는 `@Cap !path read /절대/경로` 또는 `@Cap !path write /절대/경로`를 첫 줄에 쓰고, 다음 줄에 작업을 적는다. 승인 버튼은 5분 동안 유효하다. 승인한 경로는 별도 실행 한 번에 적용된다.
+- 운영 반영 전에 `node bots/codex-bridge/bridge.mjs --check`로 Codex 권한 프로필을 확인한다. 로컬 검증은 Codex CLI 0.171.0에서 진행했다. 쓰기 레인은 `~/.config/gh`를 읽을 수 있고 셸 네트워크를 사용한다. GitHub HTTPS는 기존 `gh` 인증과 macOS 공개 CA 번들을 사용한다. 운영 계정에서 `gh issue view`와 `git push --dry-run`을 확인한다.
+- 병합 뒤 HJ가 `git pull --ff-only`와 `pm2 restart cap`을 실행한다. 등록 프로젝트 채널에서 다른 `~/work` 폴더의 합성 파일 읽기·쓰기, `bots/.env` 읽기 거부, 합성 외부 경로 승인 버튼을 확인한다. 비밀 파일 내용은 답과 로그에 남기지 않는다.
+
 ### Thanos 운영 반영
 
 시장 조사 검색·수집은 공통 Antigravity 도구를 사용한다. 공통 도구(#38)를 먼저 반영한다. Claude는 출처를 열어 검증하고 종합하며, 조사 도구가 실패하면 Claude 검색을 사용했다고 답에 적는다. 봇 운영 사용자의 `PATH`에서 `agy`를 찾지 못하면 `bots/.env`에 `AGY_BIN`의 절대 경로를 지정한다.

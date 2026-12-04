@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {executionContext, trustedAttachmentSource, canRequestApproval, permissionsResponse} from './policy.mjs';
+import {executionContext, trustedAttachmentSource, canRequestApproval, permissionsResponse, outsidePathCommand, canApproveOutsidePath} from './policy.mjs';
 
 function fixture() {
   const project = {slug:'one',localPath:'/workspace/one',body:'Project policy',devPm:{name:'Cap'}};
@@ -40,6 +40,29 @@ test('permission requests are granted for the turn only in writable lanes',()=>{
   assert.deepEqual(permissionsResponse({readOnly:false,sandbox:'workspace-write'},req),{permissions:req.permissions,scope:'turn'});
   for (const active of [null,{readOnly:true,sandbox:'read-only'},{readOnly:false,sandbox:'danger-full-access'}]) assert.deepEqual(permissionsResponse(active,req),{permissions:{},scope:'turn'});
   assert.deepEqual(permissionsResponse({readOnly:false,sandbox:'workspace-write'},{}),{permissions:{},scope:'turn'});
+  assert.deepEqual(permissionsResponse({readOnly:false,sandbox:'workspace-write',bridgePathPolicy:true},req),{permissions:{},scope:'turn'});
+});
+test('outside path approval requires the current owner in the original channel and live lane', () => {
+  const active = {};
+  const lane = {epoch: 2, active};
+  const approval = {pathRequest: true, lane, epoch: 2, active, channelId: 'channel', ownerId: 'owner'};
+  const click = {userId: 'owner', ownerId: 'owner', channelId: 'channel'};
+  assert.equal(canApproveOutsidePath(approval, click), true);
+  assert.equal(canApproveOutsidePath(approval, {...click, userId: 'peer'}), false);
+  assert.equal(canApproveOutsidePath(approval, {...click, channelId: 'other'}), false);
+  lane.epoch++;
+  assert.equal(canApproveOutsidePath(approval, click), false);
+});
+test('explicit outside path command separates one absolute path from the original task', () => {
+  assert.deepEqual(outsidePathCommand('!path write /Users/fixture/Other Files\nUpdate the report'), {
+    grant: {path: '/Users/fixture/Other Files', access: 'write'}, task: 'Update the report',
+  });
+  for (const input of ['!path write ~/Desktop\nTask', '!path admin /Desktop\nTask', '!path read /Desktop']) {
+    assert.equal(outsidePathCommand(input), null);
+  }
+  const {reg, route} = fixture();
+  const context = executionContext(route, reg, {bridgePathPolicy: true});
+  assert.match(context.developerInstructions, /request_outside_work_path.*_to_delete\/.*main/);
 });
 test('attachment trust is owner-only or executing peer in registered dev thread',()=>{
   const {reg,route}=fixture();
