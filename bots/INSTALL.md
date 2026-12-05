@@ -236,9 +236,9 @@ node bots/tools/agy-run.mjs --mode research --instructions ./public-research.md 
 3. 세션 안에서 `/mcp` → `computer-use` → Enable. 첫 사용 때 macOS가 묻는 **손쉬운 사용**과 **화면 기록**을 터미널 앱에 허용한다. 화면 기록을 허용한 뒤 Claude Code를 다시 시작하라고 하면 `/exit` 후 `claude --remote-control`을 다시 실행한다.
 4. 첫 지시로 아래를 붙여 넣는다.
    ```
-   너는 작업실 Reed다. ~/work/hq/agents/workshop.md를 읽고 그대로 일한다. 지금 /loop 10m으로 desktop 라벨 Issue 확인을 시작해.
+   너는 작업실 Reed다. ~/work/hq/agents/workshop.md를 읽고 그대로 일한다. 주기 확인은 하지 말고, REED_TASK 호출이나 내 지시가 올 때만 일해.
    ```
 5. tmux에서 빠져나올 때는 `Ctrl+b` 다음 `d`. 다시 붙을 때는 `tmux attach -t reed`. 폰에서는 Claude 앱 Code 탭의 세션 목록에서 연다.
-6. 맥미니를 재부팅하면 세션과 `/loop`가 사라진다. 2~4번을 다시 한다. 1주 시험 뒤 계속 쓰면 자동 시작을 따로 만든다.
+6. 맥미니를 재부팅하면 세션이 사라진다. tmux 세션 이름은 `reed`로 고정한다(`reed-call` 스크립트가 이 이름으로 찾는다). 2~4번을 다시 한다. 1주 시험 뒤 계속 쓰면 자동 시작을 따로 만든다.
 
 computer use는 한 번에 한 세션만 쓴다. 다른 Claude Code 세션에서 computer use를 켜 두면 Reed가 막힌다.
