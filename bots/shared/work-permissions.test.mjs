@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {posix} from 'node:path';
 import test from 'node:test';
-import {codexProtectedWorkGlobs} from './work-permissions.mjs';
+import {claudeProtectedWorkGlobs, codexProtectedWorkGlobs} from './work-permissions.mjs';
 
 test('Codex work deny globs protect credentials while allowing the exact example basename', () => {
   const patterns = codexProtectedWorkGlobs();
@@ -19,4 +19,12 @@ test('Codex work deny globs protect credentials while allowing the exact example
     '.env.example', 'other/sub/.env.example', 'other/sub/env.example',
     'other/sub/README.md', 'bots/claude-relay/runtime.mjs',
   ]) assert.ok(!denied(file), file);
+});
+
+test('Claude shell uses the shared credential patterns and also blocks the example dotenv', () => {
+  const patterns = claudeProtectedWorkGlobs();
+  const denied = file => patterns.some(pattern => posix.matchesGlob(file, pattern));
+  for (const file of ['.env', 'other/.env.local', 'other/.env.example', 'other/key.pem', 'other/key.key',
+    'hq/bots/claude-relay/private/sub/cache.json']) assert.ok(denied(file), file);
+  assert.equal(denied('other/README.md'), false);
 });

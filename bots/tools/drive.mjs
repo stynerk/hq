@@ -66,6 +66,17 @@ export function safeDrivePath(p) {
 
 const inside = (root, abs) => { const rel = path.relative(root, abs); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
 
+export function driveReadTempRoot(env = process.env, home = os.homedir()) {
+  const configured = env.HQ_TONY_DRIVE_TMP;
+  if (!configured || env.HQ_DRIVE_READ_ONLY === '1') return undefined;
+  const work = fs.realpathSync.native(path.join(home, 'work'));
+  const directory = fs.realpathSync.native(configured);
+  if (!path.isAbsolute(configured) || directory !== configured || !inside(work, directory) || !fs.statSync(directory).isDirectory()) {
+    throw new Error('Tony 드라이브 작업 폴더가 올바르지 않습니다.');
+  }
+  return directory;
+}
+
 /**
  * 보낼 파일을 검사하고 드라이브 경로를 정한다.
  * 프로젝트 저장소(작업 트리 포함) 안, md·csv, Git 추적, 커밋되지 않은 변경 없음.
@@ -181,7 +192,7 @@ export async function read({target = '', rclone, env, tmpRoot = os.tmpdir(), hqO
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const hqOnly = process.env.HQ_DRIVE_READ_ONLY === '1';
-  if (args.cmd === 'read') return read({target: args.target, hqOnly});
+  if (args.cmd === 'read') return read({target: args.target, hqOnly, tmpRoot: driveReadTempRoot()});
   if (hqOnly) throw new Error(USAGE);
   const {loadRegistry} = await import('../shared/registry.mjs');
   const project = loadRegistry(hqRoot).projects.find(p => p.slug === args.slug);

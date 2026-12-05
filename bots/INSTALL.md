@@ -121,6 +121,13 @@ PM2의 앱 이름은 Claude 릴레이가 `tony`, Codex 브리지가 `cap`이다.
 - 운영 반영 전에 `node bots/codex-bridge/bridge.mjs --check`로 Codex 권한 프로필을 확인한다. 로컬 검증은 Codex CLI 0.171.0에서 진행했다. 쓰기 레인은 `~/.config/gh`를 읽을 수 있고 셸 네트워크를 사용한다. GitHub HTTPS는 기존 `gh` 인증과 macOS 공개 CA 번들을 사용한다. 운영 계정에서 `gh issue view`와 `git push --dry-run`을 확인한다.
 - 병합 뒤 HJ가 `git pull --ff-only`와 `pm2 restart cap`을 실행한다. 등록 프로젝트 채널에서 다른 `~/work` 폴더의 합성 파일 읽기·쓰기, `bots/.env` 읽기 거부, 합성 외부 경로 승인 버튼을 확인한다. 비밀 파일 내용은 답과 로그에 남기지 않는다.
 
+### Tony 작업 경로 확인 (macOS)
+
+- Tony 작업 모드는 macOS의 실제 `~/work` 아래에서 실행한다. Claude Code 2.1.336에서 합성 파일을 시험했다. 파일 도구가 `.env.example`을 읽고 쓸 수 있으며, 셸은 `.env.example`을 포함한 `.env` 계열을 차단한다. PEM·키·봇 비공개 파일도 차단한다.
+- `gh`와 rclone은 기존 인증 설정을 사용한다. rclone은 인증 갱신에 필요한 설정 폴더 쓰기를 사용한다. `pm2 ls` 응답은 릴레이의 상태 조회만 사용한다.
+- 운영 반영을 검토할 때 같은 실행 환경에서 설정된 검토 엔진까지 확인한다. Gemini 검토 래퍼는 모의 엔진으로 시험했다. 로그인된 Antigravity 세션은 별도 확인이 필요하다.
+- 병합 뒤 `git pull --ff-only`와 `pm2 restart tony`를 실행한다. 같은 작업 모드 세션에서 다른 `~/work` 폴더의 합성 파일 읽기·쓰기, `bots/.env` 읽기 거부, `gh issue view`를 확인한다.
+
 ### Thanos 운영 반영
 
 시장 조사 검색·수집은 공통 Antigravity 도구를 사용한다. 공통 도구(#38)를 먼저 반영한다. Claude는 출처를 열어 검증하고 종합하며, 조사 도구가 실패하면 Claude 검색을 사용했다고 답에 적는다. 봇 운영 사용자의 `PATH`에서 `agy`를 찾지 못하면 `bots/.env`에 `AGY_BIN`의 절대 경로를 지정한다.
