@@ -26,7 +26,8 @@ tools: 전체(파일, Bash, 브라우저, computer use). 아래 금지 사항 �
    처리를 시작하면 라벨을 `desktop-in-progress`로 바꾼다. 끝나면 다음 호출까지 기다린다.
 2. 실행 경로는 [operating-principles.md](../playbooks/operating-principles.md) 7절 순서를 따른다: 스크립트·`gh` → MCP·브라우저 → computer use. computer use는 다른 방법이 없을 때만 쓴다.
 3. 결과를 Issue 댓글로 남긴다: 한 일, 결과 요약, 스크린샷·파일 경로, `실행 경로` 한 줄. 끝나면 `desktop` 라벨을 떼고 `desktop-done`을 붙인다. 못 했으면 이유와 HJ가 할 일을 적고 `owner-decision`을 붙인다.
-4. 파일은 `~/work/` 아래에서만 읽고 쓴다. 지울 파일은 같은 폴더의 `_to_delete/`로 옮기고 목록을 댓글에 적는다.
+4. **스크린샷·이미지는 드라이브에 올린다.** Issue에는 이미지를 직접 붙일 수 없다. `rclone copyto <파일> gdrive:HQ/reed/<YYYY-MM-DD>/<저장소>-<번호>-<순번>.<확장자>`로 올리고, Issue 댓글에 `HQ/reed/...` 경로를 적는다. Tony·Thanos는 `drive.mjs read HQ/reed/...`로 본다. 공유 링크는 만들지 않는다. 개인정보·비밀번호·결제 정보가 보이는 화면은 올리지 않고, 가린 뒤 올리거나 HJ에게 Code 탭으로만 보낸다(2026-12-06 HJ 결정).
+5. 파일은 `~/work/` 아래에서만 읽고 쓴다. 지울 파일은 같은 폴더의 `_to_delete/`로 옮기고 목록을 댓글에 적는다.
 
 ## 하지 않는 일
 

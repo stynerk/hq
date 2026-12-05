@@ -68,3 +68,4 @@ HJ가 확정한 운영 결정을 날짜순으로 쌓는다. 프로젝트 고유 
 | 2026-12-05 | 작업실 Reed를 둔다: 맥미니에서 계속 켜진 대화형 Claude Code 세션(Remote Control, Max 요금제 computer use). Tony·Cap이 `desktop` 라벨 Issue로 넘기면 Reed가 호출받을 때만(2026-12-06 변경) 가져가 데스크톱·로그인 사이트·`~/work` 파일 작업을 하고 Issue에 결과를 남긴다. 디스코드 구조와 엔진 구분은 유지한다. 봇 브라우저(#59)는 보류. 1주 써 보고 Tony를 작업실로 옮길지 다시 본다 | HJ 결정. agents/workshop.md |
 | 2026-12-06 | Reed는 주기 확인(`/loop`)을 하지 않는다. `desktop` 라벨을 붙인 쪽이 `reed-call` 스크립트로 부를 때만 Issue 하나를 처리한다. 스크립트는 AI 없이 tmux `reed` 세션에 고정 문구 한 줄만 넣는다 | HJ 결정(토큰 절약). hq Issue로 구현 |
 | 2026-12-06 | Reed는 맥미니 Claude 데스크톱 앱 Code 세션(`~/work`, Remote Control)으로 운영한다. 터미널 CLI Remote Control이 403으로 실패했기 때문이다. 호출은 Tony·Cap이 채널에 `REED_TASK` 한 줄을 남기고 HJ가 Code 탭에 붙여 넣는 방식. `reed-call` 스크립트(#66)는 보류 | HJ 결정 |
+| 2026-12-06 | Reed의 스크린샷은 드라이브 `HQ/reed/<날짜>/`에 올리고 Issue에는 경로를 적는다. 공유 링크는 만들지 않고, 개인정보가 보이는 화면은 가리거나 HJ에게만 보낸다 | HJ 결정. #65 시험에서 Issue 이미지 첨부 불가 확인 |
