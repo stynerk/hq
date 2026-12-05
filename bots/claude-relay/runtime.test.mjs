@@ -7,6 +7,7 @@ import {EventEmitter} from 'node:events';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {LaneQueue,claudeArgs,runClaude,importedToken,relayInstructions,serviceWorkspace,DRIVE_TOOL,driveRules,driveReadRules} from './runtime.mjs';
+import {tonyWorkRoot} from './workspace-policy.mjs';
 import {permitsConsultDrive} from './consult-drive-hook.mjs';
 import {cliFailureReason} from './runtime.mjs';
 import {validateProject} from './provision.mjs';
@@ -116,10 +117,55 @@ test('consult hard tool allowlist excludes all mutation tools and starts plan mo
  assert.deepEqual(args.slice(args.indexOf('--allowedTools')+1,args.indexOf('--setting-sources')),['Read','Glob','Grep',...driveReadRules()]);
  assert.equal(args[args.indexOf('--setting-sources')+1],'');
  const settings=JSON.parse(args[args.indexOf('--settings')+1]);
+ assert.ok(settings.permissions.deny.includes('Read(**/.env)'));
+ assert.ok(settings.permissions.deny.includes('Read(!**/.env.example)'));
  assert.equal(settings.hooks.PreToolUse[0].matcher,'Bash');
  assert.match(settings.hooks.PreToolUse[0].hooks[0].command,/consult-drive-hook\.mjs/);
  assert.equal(settings.hooks.PreToolUse[0].hooks[0].onFailure,'block');
  assert.ok(args.includes('--resume'));assert.ok(!args.includes('Edit'));
+});
+
+test('Tony work opens its real work root, preserves its approved tools and fails closed on protected paths',()=>{
+ const home='/Users/fixture',root=home+'/work',hqRoot=root+'/hq';
+ const workPolicy={home,root,hqRoot,privateDir:hqRoot+'/bots/claude-relay/private',
+   certificate:'/private/tmp/fixture/public-roots.crt',pm2Executable:'/opt/homebrew/bin/pm2'};
+ const args=claudeArgs('/tmp/p',{workPolicy});
+ assert.equal(args[args.indexOf('--add-dir')+1],root);
+ assert.equal(args[args.indexOf('--setting-sources')+1],'');
+ assert.ok(args.includes('--restricted'));
+ assert.deepEqual(args.slice(args.indexOf('--tools')+1,args.indexOf('--tools')+2),['Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Task,TodoWrite,Bash']);
+ const allowed=args.slice(args.indexOf('--allowedTools')+1,args.indexOf('--restricted'));
+ for(const rule of ['Bash(gh *)','Bash(node *gemini-review.mjs *)','Bash(pm2 ls)',...driveRules()]) assert.ok(allowed.includes(rule));
+
+ const settings=JSON.parse(args[args.indexOf('--settings')+1]);
+ assert.equal(settings.permissions.blockReadsOutsideWorkingDirectories,true);
+ assert.equal(settings.permissions.blockWritesOutsideWorkingDirectories,true);
+ for(const tool of ['Read','Edit'])for(const glob of ['**/.env','**/.env.*','!**/.env.example','**/*.pem','**/*.key','**/bots/*/private/**',`/${hqRoot}/bots/.env`]){
+   assert.ok(settings.permissions.deny.includes(`${tool}(${glob})`),glob);
+ }
+ const sandbox=settings.sandbox;
+ assert.equal(sandbox.enabled,true);
+ assert.equal(sandbox.failIfUnavailable,true);
+ assert.equal(sandbox.allowUnsandboxedCommands,false);
+ assert.equal(sandbox.autoAllowBashIfSandboxed,false);
+ for(const glob of ['**/.env','**/.env.*','**/*.pem','**/*.key','**/bots/*/private/**']) {
+   assert.ok(sandbox.filesystem.denyRead.includes(`${home}/${glob}`));
+   assert.ok(sandbox.filesystem.denyWrite.includes(`${home}/${glob}`));
+ }
+ assert.ok(sandbox.filesystem.allowRead.includes(`${home}/.config/gh`));
+ assert.ok(sandbox.filesystem.allowWrite.includes(`${home}/.config/rclone`));
+ assert.ok(!sandbox.filesystem.allowWrite.includes(`${home}/.config/gh`));
+ assert.ok(sandbox.network.allowedDomains.includes('*.github.com'));
+ assert.ok(sandbox.network.allowedDomains.includes('*.googleapis.com'));
+ assert.ok(!sandbox.excludedCommands && !sandbox.network.allowUnixSockets);
+ assert.equal(settings.hooks.PreToolUse[0].hooks[0].if,'Bash(pm2 ls)');
+ assert.equal(settings.hooks.PreToolUse[0].hooks[0].onFailure,'block');
+ assert.ok(!claudeArgs('/tmp/p',{consult:true,workPolicy}).includes('--add-dir'));
+ assert.ok(!claudeArgs('/tmp/p',{thanos:true,workPolicy}).includes('--add-dir'));
+ assert.ok(!claudeArgs('/tmp/p',{peerDialogue:true,workPolicy}).includes('--add-dir'));
+ assert.equal(tonyWorkRoot(home,`${hqRoot}/.worktrees/service`,value=>value),root);
+ assert.throws(()=>tonyWorkRoot(home,`${home}/work-old`,value=>value),/~\/work/);
+ assert.throws(()=>tonyWorkRoot(home,hqRoot,value=>value===root?`${home}/elsewhere`:value),/~\/work/);
 });
 
 test('consult command guard allows one HQ path and blocks writes, other commands and shell syntax',()=>{

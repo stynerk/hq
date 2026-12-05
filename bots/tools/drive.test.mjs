@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {parseArgs, safeDrivePath, safeHQReadPath, resolveSendFile, send, read, docLink, settings} from './drive.mjs';
+import {parseArgs, safeDrivePath, safeHQReadPath, resolveSendFile, send, read, docLink, settings, driveReadTempRoot} from './drive.mjs';
 
 const exec = promisify(execFile);
 const git = async (cwd, ...args) => (await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-C', cwd, ...args])).stdout.trim();
@@ -40,6 +40,23 @@ function readTempRoot(t) {
   t.after(() => fs.rmSync(tmpRoot, {recursive: true, force: true}));
   return tmpRoot;
 }
+
+test('Tony work downloads remain readable in the per-turn work directory', async t => {
+  const home = fs.realpathSync.native(readTempRoot(t));
+  const directory = fs.mkdtempSync(path.join(fs.mkdirSync(path.join(home, 'work'), {recursive: true}), 'drive-'));
+  const env = {HQ_TONY_DRIVE_TMP: directory};
+  assert.equal(driveReadTempRoot(env, home), directory);
+  assert.equal(driveReadTempRoot({...env, HQ_DRIVE_READ_ONLY: '1'}, home), undefined);
+  assert.throws(() => driveReadTempRoot({HQ_TONY_DRIVE_TMP: home}, home), /작업 폴더/);
+  let saved;
+  const output = await read({target: 'PLAN.md', tmpRoot: driveReadTempRoot(env, home), rclone: async args => {
+    if (args[0] === 'lsjson') return JSON.stringify({IsDir: false, Size: 7});
+    saved = args[2];
+    fs.writeFileSync(saved, 'fixture');
+  }});
+  assert.ok(saved.startsWith(directory + path.sep));
+  assert.ok(output.includes(saved));
+});
 
 test('parseArgs accepts send and read only', () => {
   assert.deepEqual(parseArgs(['send', 'demo', 'a.md', 'b.csv']), {cmd: 'send', slug: 'demo', files: ['a.md', 'b.csv']});
