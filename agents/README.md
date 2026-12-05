@@ -10,7 +10,7 @@
 | 대표 | [service-pm](service-pm.md) 서비스PM (Tony) | Claude | HJ (#프로젝트) | HJ |
 | 대표 | [dev-pm](dev-pm.md) 개발PM (Cap) | Codex | 서비스PM, HJ가 직접 물을 때 | 서비스PM |
 | 대표 | [cbo](cbo.md) CBO/CMO (Thanos) | Claude | HJ (#hq·프로젝트 채널에서 @Thanos) | HJ |
-| 작업실 | [workshop](workshop.md) Vision | Claude Code 대화형 세션(맥미니, Remote Control) | HJ (Claude 앱 Code 탭) | 서비스PM. `desktop` 라벨 Issue로 일을 받는다 |
+| 작업실 | [workshop](workshop.md) Reed | Claude Code 대화형 세션(맥미니, Remote Control) | HJ (Claude 앱 Code 탭) | 서비스PM. `desktop` 라벨 Issue로 일을 받는다 |
 | 서브 | [researcher](subagents/researcher.md) Jarvis | Claude | 없음 | 서비스PM, CBO |
 | 서브 | [challenger](subagents/challenger.md) Loki | Gemini·Antigravity (Claude 래퍼로 실행) | 없음 | 서비스PM, CBO |
 | 서브 | [reviewer](subagents/reviewer.md) Fury | Gemini·Antigravity (Claude 래퍼로 실행) | 없음 | 서비스PM |
