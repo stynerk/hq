@@ -230,8 +230,10 @@ node bots/tools/agy-run.mjs --mode research --instructions ./public-research.md 
    ```sh
    cd ~/work
    tmux new -s reed
+   unset DO_NOT_TRACK
    claude
    ```
+   맥미니 셸에는 `DO_NOT_TRACK`이 켜져 있다. 이 값이 있으면 Claude Code가 기능 사용 가능 여부를 받아오지 못해 `/mcp`에 `computer-use`가 나타나지 않는다(2026-12-06 확인). Reed 세션에서만 끄고, 셸 설정 파일에서는 지우지 않는다. `/status`의 Features 줄에 DO_NOT_TRACK 경고가 없으면 정상이다.
 3. Claude 안에서 `/mcp` → `computer-use` → Enable. macOS가 묻는 **손쉬운 사용**과 **화면 기록**을 터미널 앱에 허용한다. 재시작하라고 하면 `/exit` 후 `claude`.
 4. 첫 지시:
    ```
