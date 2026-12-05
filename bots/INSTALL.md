@@ -220,3 +220,25 @@ node bots/tools/agy-run.mjs --mode research --instructions ./public-research.md 
 - 검토의 본문 출력은 텍스트다. 기존 `gemini-review.mjs`는 역할별 머리표와 `GEMINI_REVIEW_ENGINE` 선택, Gemini CLI 폴백을 계속 제공한다.
 - 조사 결과는 JSON이다. 각 근거에 제목, 주장, 공개 URL과 날짜를 기록한다. `dateBasis=source`는 원문에 표시된 기준일이고 `dateBasis=observed`는 UTC 기준 조사 확인일이다. 확인에 실패한 항목은 `unconfirmed`에 남긴다.
 - 공개 시장 조사만 넣는다. `--question-stdin`으로 넘긴 질문은 실행 명령의 인자에 포함되지 않는다.
+
+## 작업실 Reed (대화형 Claude Code 세션)
+
+디스코드 봇이 못 하는 데스크톱 조작·로그인 사이트·`~/work` 파일 작업을 `desktop` 라벨 Issue로 받아 처리한다. 역할은 [agents/workshop.md](../agents/workshop.md). HJ가 맥미니에서 직접 띄운다(2026-12-05 HJ 결정, 1주 시험).
+
+1. **맥미니 화면에서 터미널 앱으로 시작한다.** SSH로 띄운 세션에는 macOS 화면 기록·손쉬운 사용 권한이 붙지 않을 수 있다. 화면 공유나 직접 접속으로 터미널 앱을 연다.
+2. 끊겨도 살아 있게 tmux 안에서 띄운다.
+   ```sh
+   cd ~/work
+   tmux new -s reed
+   claude --remote-control
+   ```
+   처음이면 `/login`과 작업 폴더 신뢰 확인을 한 번 한다.
+3. 세션 안에서 `/mcp` → `computer-use` → Enable. 첫 사용 때 macOS가 묻는 **손쉬운 사용**과 **화면 기록**을 터미널 앱에 허용한다. 화면 기록을 허용한 뒤 Claude Code를 다시 시작하라고 하면 `/exit` 후 `claude --remote-control`을 다시 실행한다.
+4. 첫 지시로 아래를 붙여 넣는다.
+   ```
+   너는 작업실 Reed다. ~/work/hq/agents/workshop.md를 읽고 그대로 일한다. 지금 /loop 10m으로 desktop 라벨 Issue 확인을 시작해.
+   ```
+5. tmux에서 빠져나올 때는 `Ctrl+b` 다음 `d`. 다시 붙을 때는 `tmux attach -t reed`. 폰에서는 Claude 앱 Code 탭의 세션 목록에서 연다.
+6. 맥미니를 재부팅하면 세션과 `/loop`가 사라진다. 2~4번을 다시 한다. 1주 시험 뒤 계속 쓰면 자동 시작을 따로 만든다.
+
+computer use는 한 번에 한 세션만 쓴다. 다른 Claude Code 세션에서 computer use를 켜 두면 Reed가 막힌다.
