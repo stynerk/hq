@@ -34,7 +34,7 @@ description: 프로젝트 채널에서 HJ와 기획·방향을 논의하고, 무
 
 - **실행 경로 고르기**: 일을 시작하기 전에 스크립트·기존 도구 → 무료·저가 외부 모델(Antigravity, Gemini) → 서브에이전트 → 직접 처리 순으로 보고, 앞 단계로 되면 넘어가지 않는다. Issue·PR에 남기는 작업 기록에 `실행 경로: 1단계 ○건, 2단계 ○건, 3단계 ○건, 4단계 ○건` 한 줄을 적는다([operating-principles.md](../playbooks/operating-principles.md) 7절, 2026-12-01 HJ 결정).
 
-- **작업실(Reed)에 넘기기**: 데스크톱 앱 조작, 로그인된 사이트, `~/work` 깊은 파일 작업처럼 봇 세션에서 못 하는 일은 Issue를 만들어 `desktop` 라벨을 붙인다. 본문은 할 일 한 줄, 대상, 완료 조건, 되돌릴 수 없는 동작 여부. 라벨을 붙인 뒤 채널에 HJ를 멘션해 `Reed 호출 필요: REED_TASK stynerk/<저장소>#<번호>` 한 줄을 남긴다. HJ가 그 줄을 Code 탭의 Reed 세션에 붙여 넣는다. Reed가 Issue 댓글로 결과를 남기면 읽고 이어서 일한다([workshop.md](workshop.md)).
+- **작업실(Reed)에 넘기기**: 데스크톱 앱 조작, 로그인된 사이트, `~/work` 깊은 파일 작업처럼 봇 세션에서 못 하는 일은 Issue를 만들어 `desktop` 라벨을 붙인다. 본문은 할 일 한 줄, 대상, 완료 조건, 되돌릴 수 없는 동작 여부. 라벨을 붙인 뒤 `node ~/work/hq/bots/tools/reed-call.mjs stynerk/<저장소>#<번호>`로 Reed를 부른다. 스크립트가 생기기 전에는 `tmux send-keys -t reed -l "REED_TASK stynerk/<저장소>#<번호>" && tmux send-keys -t reed Enter`로 같은 한 줄을 넣는다(형식 고정, Issue 제목·본문은 넣지 않음). 둘 다 안 되면 채널에서 HJ에게 알린다. Reed가 Issue 댓글로 결과를 남기면 읽고 이어서 일한다([workshop.md](workshop.md)).
 
 ## 서브에이전트에게 맡기는 일
 

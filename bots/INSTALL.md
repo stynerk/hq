@@ -221,18 +221,23 @@ node bots/tools/agy-run.mjs --mode research --instructions ./public-research.md 
 - 조사 결과는 JSON이다. 각 근거에 제목, 주장, 공개 URL과 날짜를 기록한다. `dateBasis=source`는 원문에 표시된 기준일이고 `dateBasis=observed`는 UTC 기준 조사 확인일이다. 확인에 실패한 항목은 `unconfirmed`에 남긴다.
 - 공개 시장 조사만 넣는다. `--question-stdin`으로 넘긴 질문은 실행 명령의 인자에 포함되지 않는다.
 
-## 작업실 Reed (Claude 데스크톱 앱 Code 세션)
+## 작업실 Reed (tmux 대화형 Claude Code)
 
-디스코드 봇이 못 하는 데스크톱 조작·로그인 사이트·`~/work` 파일 작업을 `desktop` 라벨 Issue로 받아 처리한다. 역할은 [agents/workshop.md](../agents/workshop.md). 2026-12-06: 터미널 CLI의 Remote Control이 403으로 실패해, 맥미니 Claude 데스크톱 앱의 Code 세션을 쓴다.
+디스코드 봇이 못 하는 데스크톱 조작·로그인 사이트·`~/work` 파일 작업을 `desktop` 라벨 Issue로 받아 처리한다. 역할은 [agents/workshop.md](../agents/workshop.md). Tony·Cap이 `reed-call`로 부르면 일하고, 부르지 않으면 토큰을 쓰지 않는다. 폰 접속(Remote Control)은 쓰지 않는다(2026-12-06 HJ 결정).
 
-1. 맥미니 Claude 데스크톱 앱에서 Code 세션을 `work` 폴더로 연다. 오른쪽 환경 패널에서 **Remote Control: 켜짐**을 확인한다.
-2. 세션 이름을 `Reed`로 바꾼다(폰 Code 탭 목록에서 찾기 쉽게).
-3. 데스크톱 조작: 앱 **설정 > 일반**에서 컴퓨터 사용을 켠다. 처음 쓸 때 macOS가 묻는 **손쉬운 사용**과 **화면 기록**을 Claude 앱에 허용한다.
-4. 첫 지시로 아래를 보낸다.
+1. **맥미니 화면의 터미널 앱에서 시작한다.** macOS 화면 기록·손쉬운 사용 권한이 터미널 앱에 붙어야 데스크톱 조작이 된다.
+2. 세션 이름은 반드시 `reed`.
+   ```sh
+   cd ~/work
+   tmux new -s reed
+   claude
+   ```
+3. Claude 안에서 `/mcp` → `computer-use` → Enable. macOS가 묻는 **손쉬운 사용**과 **화면 기록**을 터미널 앱에 허용한다. 재시작하라고 하면 `/exit` 후 `claude`.
+4. 첫 지시:
    ```
    너는 작업실 Reed다. ~/work/hq/agents/workshop.md를 읽고 그대로 일한다. 주기 확인은 하지 말고, REED_TASK 호출이나 내 지시가 올 때만 일해.
    ```
-5. 앱은 계속 켜 둔다. 앱을 끄거나 맥미니를 재부팅하면 세션을 다시 열고 4번을 다시 보낸다.
-6. 호출: Tony·Cap이 채널에 `Reed 호출 필요: REED_TASK ...`를 남기면 HJ가 폰 Code 탭의 Reed 세션에 그 줄을 붙여 넣는다.
+5. `Ctrl+b` 다음 `d`로 빠져나온다. 세션은 계속 켜져 있다. 직접 말을 걸 때는 Orca(SSH)에서 `tmux attach -t reed`.
+6. 재부팅하면 2~4번을 다시 한다.
 
-computer use는 한 번에 한 세션만 쓴다. 다른 Claude 세션에서 computer use를 쓰고 있으면 Reed가 막힌다.
+computer use는 한 번에 한 세션만 쓴다. Claude 데스크톱 앱 등 다른 세션에서 computer use를 쓰면 Reed가 막힌다.
