@@ -17,6 +17,7 @@ test('macOS workspace profile denies protected paths and restricts native privil
   const options = macWorkspaceThreadOptions(fixture);
   const profile = options.config.permissions[options.permissions];
   assert.equal(Object.hasOwn(options, 'sandbox'), false);
+  assert.equal(options.config.default_permissions, options.permissions);
   assert.deepEqual(profile.workspace_roots, {'/Users/fixture/work': true});
   assert.equal(profile.filesystem[':workspace_roots']['.'], 'write');
   assert.equal(profile.filesystem['/']['**/.env'], 'deny');
@@ -32,6 +33,7 @@ test('macOS workspace profile denies protected paths and restricts native privil
 
   const read = macWorkspaceThreadOptions({...fixture, readOnly: true});
   const readProfile = read.config.permissions[read.permissions];
+  assert.equal(read.config.default_permissions, read.permissions);
   assert.equal(readProfile.filesystem[':workspace_roots']['.'], 'read');
   assert.equal(readProfile.workspace_roots, undefined);
   assert.equal(readProfile.filesystem['/Users/fixture/.config/gh'], 'deny');
@@ -78,6 +80,7 @@ test('outside path approvals bind the canonical path and requested access', t =>
 
   const scoped = macWorkspaceThreadOptions({...options, grant: approved, attachmentDirectory: staging});
   assert.equal(scoped.permissions, 'hq-work-approved');
+  assert.equal(scoped.config.default_permissions, scoped.permissions);
   const fs = scoped.config.permissions[scoped.permissions].filesystem;
   assert.equal(fs[file], 'write');
   assert.equal(fs[outside], undefined);

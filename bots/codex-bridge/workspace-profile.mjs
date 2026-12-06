@@ -155,6 +155,8 @@ export function macWorkspaceThreadOptions({home, cwd, hqRoot, privateDir, sensit
     cwd: actualCwd,
     permissions,
     config: {
+      // Workspace routing reloads this config without the top-level RPC selection.
+      default_permissions: permissions,
       permissions: {[permissions]: profile},
       ...(!readOnly && gitTransport ? {shell_environment_policy: {set: gitTransport.environment}} : {}),
     },
