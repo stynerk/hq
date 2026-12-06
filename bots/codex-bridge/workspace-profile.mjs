@@ -169,3 +169,12 @@ export function macWorkspaceThreadOptions({home, cwd, hqRoot, privateDir, sensit
     approvalsReviewer: 'auto_review',
   };
 }
+
+// 2026-12-06 #70: Codex turn/start fails with "failed to load workspace requirements" whenever a custom
+// permission profile is attached. Until Codex fixes it, macOS Cap runs on the default sandbox unless
+// CAP_PERMISSION_PROFILE=on is set in bots/.env (or the process environment).
+export function capPermissionProfileEnabled({isMac, settings = {}, env = {}}) {
+  if (!isMac) return false;
+  const value = String(settings.CAP_PERMISSION_PROFILE ?? env.CAP_PERMISSION_PROFILE ?? 'off').trim().toLowerCase();
+  return value === 'on';
+}

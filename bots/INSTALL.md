@@ -221,6 +221,14 @@ node bots/tools/agy-run.mjs --mode research --instructions ./public-research.md 
 - 조사 결과는 JSON이다. 각 근거에 제목, 주장, 공개 URL과 날짜를 기록한다. `dateBasis=source`는 원문에 표시된 기준일이고 `dateBasis=observed`는 UTC 기준 조사 확인일이다. 확인에 실패한 항목은 `unconfirmed`에 남긴다.
 - 공개 시장 조사만 넣는다. `--question-stdin`으로 넘긴 질문은 실행 명령의 인자에 포함되지 않는다.
 
+## Cap 권한 프로필 임시 해제 (#70)
+
+2026-12-06부터 Codex가 맞춤 권한 프로필이 붙은 작업을 `failed to load workspace requirements: invalid input parameter`로 거부한다. 그래서 맥에서도 Cap은 기본 샌드박스(작업 폴더 쓰기, 나머지 읽기)로 돈다. 풀린 것: `~/work` 밖 쓰기 거부, 민감 경로·계정 폴더 읽기 거부, `/tmp` 거부, `!path` 외부 경로 승인. 대신 작업 폴더 밖 쓰기와 네트워크가 필요한 명령은 디스코드 승인 버튼으로 묻는다.
+
+- 다시 켜기: `bots/.env`에 `CAP_PERMISSION_PROFILE=on`을 넣고 `pm2 delete cap && pm2 start bots/ecosystem.config.cjs --only cap`.
+- 켠 뒤 디스코드에서 `TASK_READY` 한 번이 오류 없이 시작되면 유지, 같은 오류면 다시 `off`.
+- pm2 로그 첫 줄의 `Cap permission profile: on|off`로 현재 상태를 확인한다.
+
 ## 작업실 Reed (tmux 대화형 Claude Code)
 
 디스코드 봇이 못 하는 데스크톱 조작·로그인 사이트·`~/work` 파일 작업을 `desktop` 라벨 Issue로 받아 처리한다. 역할은 [agents/workshop.md](../agents/workshop.md). Tony·Cap이 `reed-call`로 부르면 일하고, 부르지 않으면 토큰을 쓰지 않는다. 폰 접속(Remote Control)은 쓰지 않는다(2026-12-06 HJ 결정).
