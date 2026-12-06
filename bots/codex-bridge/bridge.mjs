@@ -15,11 +15,13 @@ import { configureRouting, ProfileServers, selectProfile, profileSessionKey, isU
 import {assertThreadPolicy, openThread} from './sessions.mjs';
 import { startWatchdog, discordReady } from '../shared/watchdog.mjs';
 import {AttachmentStore, attachmentList, stageAttachmentFiles} from './attachments.mjs';
-import {macWorkspaceThreadOptions, validateOutsidePath} from './workspace-profile.mjs';
+import {capPermissionProfileEnabled, macWorkspaceThreadOptions, validateOutsidePath} from './workspace-profile.mjs';
 import {prepareGitTransport} from './git-transport.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const settings = isMac ? readMacEnv() : {};
+// #70: custom permission profiles are off by default until Codex accepts them again.
+const pathProfile = capPermissionProfileEnabled({isMac, settings, env: process.env});
 const privateDir = configuredPath('BRIDGE_PRIVATE_DIR', settings) || (isMac ? path.join(root, 'private') : 'C:/Users/styne/orca/discord-codex/private');
 const hqRoot = configuredPath('HQ_ROOT', settings) || (isMac ? path.resolve(root, '../..') : 'C:/Users/styne/orca/hq');
 const registry = new Registry(hqRoot);
@@ -51,7 +53,7 @@ function sensitiveAccountRoots() {
 const pathPolicy = candidate => validateOutsidePath({...candidate, home: accountHome, privateDir, hqRoot,
   sensitiveRoots: sensitiveAccountRoots()});
 function threadOptions({cwd, readOnly, attachmentDirectory, grant}) {
-  if (isMac) return macWorkspaceThreadOptions({home: accountHome, cwd, hqRoot, privateDir,
+  if (pathProfile) return macWorkspaceThreadOptions({home: accountHome, cwd, hqRoot, privateDir,
     sensitiveRoots: sensitiveAccountRoots(), readOnly, attachmentDirectory, grant, gitTransport});
   return {cwd, sandbox: readOnly ? 'read-only' : 'workspace-write', approvalPolicy: readOnly ? 'never' : 'on-request', approvalsReviewer: 'auto_review'};
 }
@@ -157,7 +159,7 @@ async function handleRequest(msg) {
   const active = lane?.active;
   if (method === 'item/tool/call' && p?.tool === OUTSIDE_PATH_TOOL) {
     const args = p.arguments;
-    if (!isMac || !active || active.readOnly || active.grant || active.pathAsked ||
+    if (!pathProfile || !active || active.readOnly || active.grant || active.pathAsked ||
         msg.profile !== active.profile || p.turnId !== active.turnId || active.epoch !== lane.epoch ||
         !args || Object.keys(args).length !== 2 || !Object.hasOwn(args, 'path') || !Object.hasOwn(args, 'access')) {
       return pathToolReply(id, false, '이 요청에는 추가 경로 승인을 사용할 수 없습니다.');
@@ -167,7 +169,7 @@ async function handleRequest(msg) {
     catch { await pathToolReply(id, false, '경로를 검증하거나 승인 요청을 표시하지 못했습니다.'); }
     return;
   }
-  if (isMac && ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(method)) {
+  if (pathProfile && ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(method)) {
     return rpc.respond(id, {decision: 'decline'});
   }
   if (active && !canRequestApproval(active) && ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(method)) { rpc.respond(id, {decision: 'decline'}); return; }
@@ -183,7 +185,7 @@ async function handleRequest(msg) {
     const detail = JSON.stringify({command: p.command, cwd: p.cwd, reason: p.reason, grantRoot: p.grantRoot});
     await send(channel, `Codex 승인 요청\n${detail.slice(0, 1500)}`, {components: [approvalButtons(key)]});
   } else if (method === 'item/permissions/requestApproval') {
-    rpc.respond(id, permissionsResponse(isMac ? null : active, p));
+    rpc.respond(id, permissionsResponse(pathProfile ? null : active, p));
   }
   else if (method === 'mcpServer/elicitation/request') rpc.respond(id, {action: 'decline', content: null});
   else if (method === 'item/tool/requestUserInput') {
@@ -227,7 +229,7 @@ async function startDiscord() {
   bot.on('error', () => { lastError = 'Discord 연결 오류'; });
   bot.on('shardDisconnect', () => { runtimeStatus = 'Discord 재연결 중'; });
   bot.on('shardReady', () => { runtimeStatus = 'Discord 연결됨'; });
-  bot.once('clientReady', () => { runtimeStatus = 'Discord 연결됨'; if (bot.user.id !== registry.get().codexBotId) { console.error('Codex bot identity mismatch'); bot.destroy(); process.exitCode = 1; if (isMac) setImmediate(shutdown); } else console.log('Discord bot connected; registry routing enabled.'); });
+  bot.once('clientReady', () => { runtimeStatus = 'Discord 연결됨'; if (bot.user.id !== registry.get().codexBotId) { console.error('Codex bot identity mismatch'); bot.destroy(); process.exitCode = 1; if (isMac) setImmediate(shutdown); } else console.log(`Discord bot connected; registry routing enabled.${isMac ? ` Cap permission profile: ${pathProfile ? 'on' : 'off (#70)'}` : ''}`); });
   bot.on('messageCreate', message => { void handleMessage(message).catch(async () => {
     lastError = '요청 처리 실패 — !status로 연결 상태를 확인하세요.';
     await send(message.channel, lastError).catch(() => {});
@@ -312,7 +314,7 @@ async function handleMessage(m) {
       for (const mode of ['read','write']) attachmentStore.clear(`${laneId}|${m.channel.id}|${mode}|owner:${reg.ownerId}|bot:${reg.codexBotId}`);
       save(statePath, state); return send(m.channel, '이 채널의 세션과 첨부 참조를 초기화했습니다.');
     }
-    if (isMac && /^!path(?:\s|$)/.test(route.text)) {
+    if (pathProfile && /^!path(?:\s|$)/.test(route.text)) {
       const request = outsidePathCommand(route.text);
       const where = locate(reg, m.channel);
       if (!request || !where || route.scope !== 'project' || m.author.id !== reg.ownerId || m.author.bot) {
@@ -328,7 +330,7 @@ async function handleMessage(m) {
       return;
     }
     return send(m.channel, '!status / !new / !stop — 프로젝트 채널에서는 @Codex_bot 또는 !codex로 호출하세요.' +
-      (isMac && route.scope === 'project' ? '\n외부 경로 승인은 !path read|write /절대/경로를 첫 줄에, 작업을 다음 줄에 적어 요청할 수 있습니다.' : ''));
+      (pathProfile && route.scope === 'project' ? '\n외부 경로 승인은 !path read|write /절대/경로를 첫 줄에, 작업을 다음 줄에 적어 요청할 수 있습니다.' : ''));
   }
   if (lane.active || lane.starting) {
     if (lane.queue.length >= 20) return send(m.channel, '프로젝트 대기열이 가득 찼습니다. 완료 후 다시 요청하세요.');
@@ -357,9 +359,9 @@ async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
   try {
     const reg = registry.get();
     route = refreshProjectRoute(route, reg, m.channel);
-    const ctx = executionContext(route, reg, {bridgePathPolicy: isMac, approvedPath: grant?.path});
+    const ctx = executionContext(route, reg, {bridgePathPolicy: pathProfile, approvedPath: grant?.path});
     const readOnly = ctx.sandbox === 'read-only';
-    if (grant && (!isMac || readOnly || reg.ownerId !== grant.ownerId || registry.lastError)) {
+    if (grant && (!pathProfile || readOnly || reg.ownerId !== grant.ownerId || registry.lastError)) {
       throw new Error('승인한 실행 범위를 유지할 수 없어 요청을 취소했습니다.');
     }
     const key = `${route.lane}|${m.channel.id}|${readOnly ? 'read' : 'write'}`;
@@ -386,13 +388,13 @@ async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
       opened = {threadId: result.thread.id};
     } else {
       // A loaded thread retains its original filesystem policy on resume.
-      const sessionKey = isMac ? `${key}|${readOnly ? 'work-policy' : 'work-policy-v2'}` : key;
+      const sessionKey = pathProfile ? `${key}|${readOnly ? 'work-policy' : 'work-policy-v2'}` : isMac ? `${key}|default-sandbox` : key;
       opened = await openThread(rpc, state.sessions, sessionKey,
-        {...opts, ...(isMac && !readOnly ? {dynamicTools: [outsidePathTool]} : {})}, () => save(statePath, state));
+        {...opts, ...(pathProfile && !readOnly ? {dynamicTools: [outsidePathTool]} : {})}, () => save(statePath, state));
     }
     if (opened.reset) await send(m.channel, '이전 대화를 이 계정에서 찾지 못해 새 대화로 시작합니다. 진행 중이던 작업은 Issue·PR 기준으로 이어 갑니다.');
     if (epoch !== lane.epoch) return;
-    const active = {m, route, retried, profile: 'business', readOnly, sandbox: ctx.sandbox, bridgePathPolicy: isMac,
+    const active = {m, route, retried, profile: 'business', readOnly, sandbox: ctx.sandbox, bridgePathPolicy: pathProfile,
       threadId: opened.threadId, channel: m.channel, messages: new Map(), turnId: null, cleanup, grant, epoch};
     lane.active = active;
     await m.channel.sendTyping();

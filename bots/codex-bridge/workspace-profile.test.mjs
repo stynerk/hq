@@ -99,3 +99,13 @@ test('outside path approvals bind the canonical path and requested access', t =>
   assert.equal(linkedFs[outside], 'deny');
   assert.throws(() => validate(file), /승인할 수 없습니다/);
 });
+
+test('#70: Cap permission profile is off on macOS unless CAP_PERMISSION_PROFILE=on', async () => {
+  const {capPermissionProfileEnabled} = await import('./workspace-profile.mjs');
+  assert.equal(capPermissionProfileEnabled({isMac: false, settings: {CAP_PERMISSION_PROFILE: 'on'}}), false);
+  assert.equal(capPermissionProfileEnabled({isMac: true}), false);
+  assert.equal(capPermissionProfileEnabled({isMac: true, settings: {CAP_PERMISSION_PROFILE: 'off'}}), false);
+  assert.equal(capPermissionProfileEnabled({isMac: true, settings: {CAP_PERMISSION_PROFILE: ' ON '}}), true);
+  assert.equal(capPermissionProfileEnabled({isMac: true, env: {CAP_PERMISSION_PROFILE: 'on'}}), true);
+  assert.equal(capPermissionProfileEnabled({isMac: true, settings: {CAP_PERMISSION_PROFILE: 'off'}, env: {CAP_PERMISSION_PROFILE: 'on'}}), false);
+});
