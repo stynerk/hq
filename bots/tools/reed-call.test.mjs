@@ -8,12 +8,13 @@ test('parseTarget accepts only stynerk/<repo>#<number>', () => {
     'stynerk/repo#1\nx', '$(id)', undefined, 'stynerk/repo#12345678']) assert.equal(parseTarget(bad), null, String(bad));
 });
 
-const fake = (issue, {session = true, sendFails = false} = {}) => {
+const fake = (issue, {session = true, sendFails = false, pane = 'node'} = {}) => {
   const calls = [];
   return {calls, run: async (cmd, args) => {
     calls.push([cmd, ...args]);
     if (cmd === 'gh') { if (!issue) throw new Error('404'); return {stdout: JSON.stringify(issue)}; }
     if (args[0] === 'has-session' && !session) throw new Error('no server');
+    if (args[0] === 'display-message') return {stdout: pane + '\n'};
     if (args[0] === 'send-keys' && sendFails) throw new Error('fail');
     return {stdout: ''};
   }};
@@ -39,4 +40,7 @@ test('refuses bad args, missing label, closed issue, PRs, and missing session', 
   assert.equal((await reedCall('stynerk/x#1', off)).code, 2);
   assert.ok(!off.calls.some(c => c[1] === 'send-keys'));
   assert.equal((await reedCall('stynerk/x#1', fake(open, {sendFails: true}))).code, 3);
+  const shell = fake(open, {pane: 'zsh'});
+  assert.equal((await reedCall('stynerk/x#1', shell)).code, 2);
+  assert.ok(!shell.calls.some(c => c[1] === 'send-keys'), 'never type REED_TASK into a bare shell');
 });
