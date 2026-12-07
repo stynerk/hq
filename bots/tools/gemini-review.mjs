@@ -3,13 +3,13 @@
 //
 // 사용: node <hq>/bots/tools/gemini-review.mjs [--role loki|fury] --criteria <기준 파일> <평가할 파일...>
 // GEMINI_REVIEW_ENGINE=antigravity를 설정하면 기존 세션을 사용하는 agy를 먼저 실행한다.
-// agy가 PATH에 없으면 AGY_REVIEW_BIN에 실행 파일의 절대 경로를 지정할 수 있다.
+// agy가 PATH에 없으면 AGY_BIN에 실행 파일의 절대 경로를 지정할 수 있다.
 // 기본 실행기와 Antigravity 실패 시 대체 실행기는 GEMINI_API_KEY를 사용하는 Gemini CLI다.
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {AGY_MODEL, runAgy, runCli, unwrapFencedOutput} from './agy-run.mjs';
+import {AGY_MODEL, AgyError, runAgy, runCli, unwrapFencedOutput} from './agy-run.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const hqRoot = path.resolve(here, '..', '..');
@@ -83,7 +83,7 @@ export function runGemini(prompt, {spawnFn = spawn, timeoutMs = 300_000, env = p
 
 export async function runAntigravity(prompt, options = {}) {
   const response = await runAgy(prompt, {...options, mode: 'review'});
-  if (!normalizeReviewOutput(response).trim()) throw new Error('Antigravity 응답 없음');
+  if (!normalizeReviewOutput(response).trim()) throw new AgyError('Antigravity 응답 없음');
   return response;
 }
 
@@ -95,8 +95,8 @@ export async function runReview(prompt, {env = process.env, antigravity = runAnt
   if (engine === 'antigravity') {
     try {
       return {engine, output: await antigravity(prompt, {env})};
-    } catch {
-      onFallback?.();
+    } catch (error) {
+      onFallback?.(error instanceof AgyError ? error.message : 'Antigravity 실행 실패.');
     }
   }
   return {engine: 'gemini', output: await gemini(prompt, {env})};
@@ -110,7 +110,7 @@ async function main() {
     criteria: read(criteria), files: files.map(read), role,
   });
   const {engine, output} = await runReview(prompt, {
-    onFallback: () => process.stderr.write('Antigravity 실행 실패. Gemini CLI로 재시도합니다.\n'),
+    onFallback: reason => process.stderr.write(`${reason} Gemini CLI로 재시도합니다.\n`),
   });
   if (engine === 'antigravity') process.stderr.write(`Antigravity CLI 사용 (${AGY_MODEL})\n`);
   let label = role || engine === 'antigravity' ? 'Gemini' : `Gemini ${reviewModel()}`;

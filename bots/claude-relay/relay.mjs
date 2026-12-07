@@ -206,7 +206,7 @@ async function runMessage(m,route,signal,extra='',reset=businessDialogue.get(m.c
   const ctx=await siblingContext(route,m,reg);if(shuttingDown||signal.aborted)return;
   const head=route.project?originLine(route.place)+'\n':'';
   const prompt=(ctx.text?ctx.text+'\n\n':'')+head+route.text+'\n'+extra;
-  const result=await runClaude({cwd,prompt,system,sessionId:state.sessions[key],consult:route.mode==='consult',signal,resolveCommand});
+  const result=await runClaude({cwd,prompt,system,sessionId:state.sessions[key],consult:route.mode==='consult',reviewSettings:settings,signal,resolveCommand});
   if(signal.aborted)return;ctx.commit();if(result.session_id){state.sessions[key]=result.session_id;saveJSON(stateFile,state);}
   // 무응답 점검에서 할 일이 없으면 아무것도 올리지 않는다.
   if(route.idle&&isNoop(result.result))return;
