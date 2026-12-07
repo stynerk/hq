@@ -25,6 +25,7 @@ gates:
     due: 2026-12-11T15:00+09:00
     status: open
 # 무응답 점검·예약 점검 기본값(2026-12-01 HJ 결정: 모든 프로젝트 공통). 시각은 KST.
+# 2026-12-07 HJ 결정: 이 프로젝트는 12:00, 18:00 점검을 추가한다(하루 5회).
 idle_check:
   after_minutes: 30
   max_minutes: 120
@@ -33,8 +34,16 @@ schedules:
     at: "10:00"
     place: dev
     prompt: 정기 점검. 열린 PR·Issue를 확인하고 Tony 검토 대기를 먼저 처리한다. Cap이 Tony의 검토 결과나 다음 작업을 모른 채 멈춰 있으면 가장 급한 Issue 하나를 TASK_READY·REVIEW_CHANGES·QA_READY로 인계한다. 프로젝트 파일의 관문(gates) 기한과 대조해 늦은 작업을 짚는다. 변화가 없으면 한 줄로 끝낸다.
+  - id: check-1200
+    at: "12:00"
+    place: dev
+    prompt: 정기 점검. 열린 PR·Issue를 확인하고 Tony 검토 대기를 먼저 처리한다. Cap이 Tony의 검토 결과나 다음 작업을 모른 채 멈춰 있으면 가장 급한 Issue 하나를 TASK_READY·REVIEW_CHANGES·QA_READY로 인계한다. 프로젝트 파일의 관문(gates) 기한과 대조해 늦은 작업을 짚는다. 변화가 없으면 한 줄로 끝낸다.
   - id: check-1500
     at: "15:00"
+    place: dev
+    prompt: 정기 점검. 열린 PR·Issue를 확인하고 Tony 검토 대기를 먼저 처리한다. Cap이 Tony의 검토 결과나 다음 작업을 모른 채 멈춰 있으면 가장 급한 Issue 하나를 TASK_READY·REVIEW_CHANGES·QA_READY로 인계한다. 프로젝트 파일의 관문(gates) 기한과 대조해 늦은 작업을 짚는다. 변화가 없으면 한 줄로 끝낸다.
+  - id: check-1800
+    at: "18:00"
     place: dev
     prompt: 정기 점검. 열린 PR·Issue를 확인하고 Tony 검토 대기를 먼저 처리한다. Cap이 Tony의 검토 결과나 다음 작업을 모른 채 멈춰 있으면 가장 급한 Issue 하나를 TASK_READY·REVIEW_CHANGES·QA_READY로 인계한다. 프로젝트 파일의 관문(gates) 기한과 대조해 늦은 작업을 짚는다. 변화가 없으면 한 줄로 끝낸다.
   - id: check-2100
