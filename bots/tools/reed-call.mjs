@@ -10,6 +10,7 @@ import {fileURLToPath} from 'node:url';
 
 const execP = promisify(execFile);
 export const SESSION = 'reed';
+export const SHELLS = new Set(['zsh', 'bash', 'sh', 'fish', '-zsh', '-bash', 'login']);
 export const USAGE = '사용: reed-call.mjs stynerk/<저장소>#<번호>';
 const TARGET = /^stynerk\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})#([1-9][0-9]{0,6})$/;
 
@@ -34,6 +35,10 @@ export async function reedCall(arg, {run = (cmd, args) => execP(cmd, args), log 
   if (!(issue.labels || []).some(l => l?.name === 'desktop')) return {code: 1, message: `${target.text}: desktop 라벨이 없다. 라벨을 먼저 붙인다.`};
   try { await run('tmux', ['has-session', '-t', SESSION]); }
   catch { return {code: 2, message: 'Reed 세션이 꺼져 있다. HJ에게 Reed를 다시 띄워 달라고 알린다(bots/INSTALL.md 작업실 Reed).'}; }
+  // A pane left at the shell would run the line as a command (2026-12-07: "command not found: REED_TASK").
+  let current = '';
+  try { current = (await run('tmux', ['display-message', '-p', '-t', SESSION, '#{pane_current_command}'])).stdout.trim(); } catch {}
+  if (SHELLS.has(current)) return {code: 2, message: `Reed 세션에서 Claude가 꺼져 있다(현재 ${current}). HJ에게 Reed 세션에서 claude를 다시 켜 달라고 알린다.`};
   try {
     await run('tmux', ['send-keys', '-t', SESSION, '-l', `REED_TASK ${target.text}`]);
     await run('tmux', ['send-keys', '-t', SESSION, 'Enter']);
