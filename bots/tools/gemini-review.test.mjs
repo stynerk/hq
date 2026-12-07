@@ -69,7 +69,7 @@ test('runGemini does not surface raw process diagnostics', async () => {
 });
 
 const initEvent = overrides => JSON.stringify({event: 'init', init: {
-  agent: 'hq-review-agent', model: 'gemini-4-carbon-medium', ...overrides,
+  agent: 'hq-review-agent', model: 'gemini-4-neon-medium', ...overrides,
 }}) + '\n';
 const resultEvent = (status, response) => JSON.stringify({event: 'result', result: {status, response}}) + '\n';
 
@@ -83,7 +83,7 @@ test('runAntigravity isolates tools and sends one prompt only on stdin after mat
     onSpawn: (cmd, args, opts) => {
       assert.equal(cmd, bin);
       assert.deepEqual(args, [
-        '--agent', 'hq-review-agent', '--model', 'gemini-4-carbon-medium',
+        '--agent', 'hq-review-agent', '--model', 'gemini-4-neon-medium',
         '--mode', 'plan', '--sandbox', '--disable-slash-commands',
         '--input-format', 'stream-json', '--output-format', 'stream-json',
       ]);

@@ -6,7 +6,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
-export const AGY_MODEL = 'gemini-4-carbon-medium';
+export const AGY_MODEL = 'gemini-4-neon-medium';
 export class AgyError extends Error {}
 const MAX_INPUT_BYTES = 400_000;
 const MAX_REVIEW_PROMPT_BYTES = 1_000_000;
