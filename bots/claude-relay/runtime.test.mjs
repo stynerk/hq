@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {EventEmitter} from 'node:events';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {LaneQueue,claudeArgs,runClaude,importedToken,relayInstructions,serviceWorkspace,DRIVE_TOOL,driveRules,driveReadRules,REED_CALL_TOOL,reedCallRules} from './runtime.mjs';
 import {permitsConsultDrive} from './consult-drive-hook.mjs';
@@ -209,6 +209,41 @@ test('cliFailureReason keeps the reason from JSON result or stderr', () => {
   assert.equal(cliFailureReason('{"is_error":true,"result":"Credit balance is too low"}',''), 'Credit balance is too low');
   assert.equal(cliFailureReason('', 'line1\nInvalid API key · Please run /login\n'), 'line1 / Invalid API key · Please run /login');
   assert.match(cliFailureReason('',''), /claude -p/);
+});
+
+test('Tony work forwards only the review settings from bots/.env to the Claude process', async t => {
+  const settings = {
+    AGY_BIN: '~/fixture agy', AGY_REVIEW_BIN: '~/legacy agy', GEMINI_REVIEW_ENGINE: 'antigravity',
+    HQ_TEST_DISCORD_BOT_TOKEN: 'synthetic-token', HQ_TEST_API_KEY: 'synthetic-key',
+  };
+  const keys = [...Object.keys(settings), 'HQ_DRIVE_READ_ONLY'];
+  const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  for (const key of keys) delete process.env[key];
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const probe = `process.stdout.write(JSON.stringify({result: Object.fromEntries(${JSON.stringify(keys)}
+    .filter(key => Object.hasOwn(process.env, key)).map(key => [key, process.env[key]]))}));`;
+  const run = async (reviewSettings, mode = {}) => (await runClaude({
+    cwd: os.tmpdir(), prompt: 'Synthetic prompt', system: 'Test', reviewSettings, ...mode,
+    resolveCommand: () => ({command: process.execPath, prefix: []}),
+    spawnFn: (cmd, _args, options) => spawn(cmd, ['-e', probe], options),
+  })).result;
+
+  assert.deepEqual(await run(settings), {AGY_BIN: path.join(os.homedir(), 'fixture agy'), GEMINI_REVIEW_ENGINE: 'antigravity'});
+  const legacy = {...settings, AGY_BIN: undefined};
+  assert.deepEqual(await run(legacy), {AGY_BIN: path.join(os.homedir(), 'legacy agy'), GEMINI_REVIEW_ENGINE: 'antigravity'});
+  assert.deepEqual(await run(settings, {consult: true}), {HQ_DRIVE_READ_ONLY: '1'});
+  assert.deepEqual(await run(settings, {thanos: true}), {});
+  assert.deepEqual(await run(settings, {peerDialogue: true}), {});
+
+  process.env.AGY_BIN = path.join(os.homedir(), 'override agy');
+  process.env.GEMINI_REVIEW_ENGINE = 'gemini';
+  assert.deepEqual(await run(settings), {AGY_BIN: process.env.AGY_BIN, GEMINI_REVIEW_ENGINE: 'gemini'});
 });
 
 test('Thanos uses public web tools with restricted settings and exposes no Discord token to Claude', async t => {

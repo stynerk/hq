@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
+import {fileURLToPath} from 'node:url';
 import {buildAgyPrompt, parseAgyArgs, parseResearchOutput, runAgy} from './agy-run.mjs';
 import {parseArgs, buildPrompt, stripFrontmatter, runGemini, runAntigravity, runReview, reviewModel, geminiCommand, stripHeader, normalizeReviewOutput} from './gemini-review.mjs';
 
@@ -30,14 +33,16 @@ test('buildPrompt distinguishes Loki challenges from Fury panel judging', () => 
   assert.match(buildPrompt({role: 'fury', rubric: '채점', criteria, files}), /패널 Fury.*세 심사위원의 관점에서 각각 채점/);
 });
 
-const fakeSpawn = ({code = 0, stdout = '', stderr = '', init, onInput = () => {}, onSpawn = () => {}} = {}) => (cmd, args, opts) => {
+const fakeSpawn = ({code = 0, stdout = '', stderr = '', init, exitBeforeInput = false, onInput = () => {}, onSpawn = () => {}} = {}) => (cmd, args, opts) => {
   onSpawn(cmd, args, opts);
   const c = new EventEmitter(); c.stdout = new PassThrough(); c.stderr = new PassThrough();
   let input = '';
   c.stdin = new PassThrough();
   c.stdin.on('data', d => { input += d; onInput(input); });
-  c.stdin.on('finish', () => { c.stdout.end(stdout); c.stderr.end(stderr); setImmediate(() => c.emit('close', code)); });
-  if (init) setImmediate(() => c.stdout.write(init));
+  const finish = () => { c.stderr.end(stderr); c.stdout.end(stdout); setImmediate(() => c.emit('close', code)); };
+  c.stdin.on('finish', finish);
+  if (exitBeforeInput) setImmediate(finish);
+  else if (init) setImmediate(() => c.stdout.write(init));
   c.kill = () => { c.stdin.destroy(); c.stdout.end(); c.stderr.end(); setImmediate(() => c.emit('close', null)); };
   return c;
 };
@@ -64,7 +69,7 @@ test('runGemini does not surface raw process diagnostics', async () => {
 });
 
 const initEvent = overrides => JSON.stringify({event: 'init', init: {
-  agent: 'hq-review-agent', model: 'gemini-4-argon-medium', ...overrides,
+  agent: 'hq-review-agent', model: 'gemini-4-carbon-medium', ...overrides,
 }}) + '\n';
 const resultEvent = (status, response) => JSON.stringify({event: 'result', result: {status, response}}) + '\n';
 
@@ -78,7 +83,7 @@ test('runAntigravity isolates tools and sends one prompt only on stdin after mat
     onSpawn: (cmd, args, opts) => {
       assert.equal(cmd, bin);
       assert.deepEqual(args, [
-        '--agent', 'hq-review-agent', '--model', 'gemini-4-argon-medium',
+        '--agent', 'hq-review-agent', '--model', 'gemini-4-carbon-medium',
         '--mode', 'plan', '--sandbox', '--disable-slash-commands',
         '--input-format', 'stream-json', '--output-format', 'stream-json',
       ]);
@@ -121,6 +126,53 @@ test('runAntigravity rejects tool calls, invalid streams, and unsuccessful or em
   }
 });
 
+test('Antigravity reports fixed reasons for diagnostics and preserves successful output', async () => {
+  const failure = resultEvent('ERROR', '');
+  const stderr = 'OAuth token is expired\nsynthetic private detail';
+  for (const [fixture, message] of [
+    [{code: 1, stderr, exitBeforeInput: true}, 'Antigravity 인증이 만료됐거나 로그인이 필요합니다.'],
+    [{code: 1, stderr}, 'Antigravity 인증이 만료됐거나 로그인이 필요합니다.'],
+    [{stdout: failure, stderr}, 'Antigravity 인증이 만료됐거나 로그인이 필요합니다.'],
+    [{code: 1, exitBeforeInput: true, stdout: '{"event":"error","error":{"code":"MODEL_NOT_FOUND"}}\n'}, 'Antigravity에서 요청한 모델을 찾을 수 없습니다.'],
+    [{stdout: resultEvent('ERROR', 'model not found: synthetic model')}, 'Antigravity에서 요청한 모델을 찾을 수 없습니다.'],
+    [{code: 23, stderr: 'synthetic private detail'}, 'Antigravity 실패(종료 코드 23)'],
+  ]) {
+    const reasons = [];
+    const reviewed = await runReview('P', {
+      env: {GEMINI_REVIEW_ENGINE: 'antigravity'},
+      antigravity: prompt => runAntigravity(prompt, {spawnFn: fakeSpawn({init: initEvent(), ...fixture})}),
+      gemini: async () => 'fallback output',
+      onFallback: reason => reasons.push(reason),
+    });
+    assert.deepEqual(reviewed, {engine: 'gemini', output: 'fallback output'});
+    assert.deepEqual(reasons, [message]);
+  }
+  assert.equal(await runAntigravity('P', {spawnFn: fakeSpawn({
+    init: initEvent(), stdout: resultEvent('SUCCESS', '판정: 통과'), stderr,
+  })}), '판정: 통과');
+});
+
+test('Fury CLI writes one safe Antigravity diagnostic line when agy is missing', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fury-cli-test-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const script = fileURLToPath(new URL('./gemini-review.mjs', import.meta.url));
+  const fixture = path.join(dir, 'fixture.md');
+  fs.writeFileSync(fixture, 'Synthetic review input.');
+  const result = spawnSync(process.execPath, [script, '--role', 'fury', '--criteria', fixture, fixture], {
+    cwd: dir, encoding: 'utf8', timeout: 5_000,
+    env: {...process.env, AGY_BIN: path.join(dir, 'missing agy'), GEMINI_REVIEW_ENGINE: 'antigravity', PATH: dir, APPDATA: dir},
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  const lines = result.stderr.trim().split(/\r?\n/);
+  assert.deepEqual(lines.filter(line => line.startsWith('Antigravity')), [
+    'Antigravity 실행 파일을 찾을 수 없습니다. Gemini CLI로 재시도합니다.',
+  ]);
+  assert.match(lines[1], /^Gemini CLI/);
+  assert.doesNotMatch(result.stderr, /missing agy/);
+});
+
 test('runReview defaults to Gemini and falls back exactly once after Antigravity fails', async () => {
   const called = [];
   const gemini = async prompt => { called.push(['gemini', prompt]); return 'gemini response'; };
@@ -137,7 +189,7 @@ test('runReview defaults to Gemini and falls back exactly once after Antigravity
   };
   const onFallback = reason => { called.push(['fallback', reason]); };
   assert.deepEqual(await runReview('P', {env, gemini, antigravity: failed, onFallback}), {engine: 'gemini', output: 'gemini response'});
-  assert.deepEqual(called.splice(0), [['agy', 'P'], ['fallback', undefined], ['gemini', 'P']]);
+  assert.deepEqual(called.splice(0), [['agy', 'P'], ['fallback', 'Antigravity 실행 실패.'], ['gemini', 'P']]);
   await assert.rejects(runReview('P', {env: {GEMINI_REVIEW_ENGINE: 'unknown'}, gemini, antigravity}), /GEMINI_REVIEW_ENGINE/);
 });
 

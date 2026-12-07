@@ -5,6 +5,7 @@ import {spawn, execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {botIdentityInstructions} from '../shared/bot-context.mjs';
+import {configuredPath} from '../shared/host-settings.mjs';
 import {THANOS_DRIVE_TOOL, THANOS_MARKET_TOOL, thanosMarketConfig} from './thanos-market.mjs';
 import {DRIVE_TOOL} from './consult-drive-hook.mjs';
 import {DRIVE_REFERENCE_POLICY} from '../tools/drive.mjs';
@@ -125,7 +126,18 @@ export function claudeCommand({platform=process.platform, env=process.env, exist
   }
   throw new Error('Claude 실행 파일을 찾을 수 없습니다. CLAUDE_BIN에 claude.exe 또는 Claude CLI cli.js의 전체 경로를 지정하세요.');
 }
-export function runClaude({cwd,prompt,system,sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false,signal,timeoutMs=20*60*1000,spawnFn=spawn,resolveCommand=claudeCommand}){
+function claudeEnvironment({thanos,peerDialogue,consult,reviewSettings}) {
+  if(thanos||peerDialogue) return Object.fromEntries(Object.entries(process.env).filter(([key])=>!/_DISCORD_BOT_TOKEN$/i.test(key)));
+  if(consult) return {...process.env,HQ_DRIVE_READ_ONLY:'1'};
+  if(!reviewSettings) return;
+  const env={...process.env};
+  const agyBin=configuredPath('AGY_BIN',reviewSettings)||configuredPath('AGY_REVIEW_BIN',reviewSettings);
+  const engine=env.GEMINI_REVIEW_ENGINE||reviewSettings.GEMINI_REVIEW_ENGINE;
+  if(agyBin) env.AGY_BIN=agyBin;
+  if(engine) env.GEMINI_REVIEW_ENGINE=engine;
+  return env;
+}
+export function runClaude({cwd,prompt,system,sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false,reviewSettings,signal,timeoutMs=20*60*1000,spawnFn=spawn,resolveCommand=claudeCommand}){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hq-claude-'));const promptFile=path.join(dir,'system.txt');fs.writeFileSync(promptFile,system);
   return new Promise((resolve,reject)=>{
     let child;let output='';let error='';let done=false;let timer;let killTimer;let aborted=false;let closed=false;let killComplete=false;
@@ -162,7 +174,7 @@ export function runClaude({cwd,prompt,system,sessionId,consult=false,thanos=fals
     try {
       const launcher=resolveCommand();
       child=spawnFn(launcher.command,[...launcher.prefix,...claudeArgs(promptFile,{sessionId,consult,thanos,marketEnv,peerDialogue})],{
-        cwd,env:thanos||peerDialogue?Object.fromEntries(Object.entries(process.env).filter(([key])=>!/_DISCORD_BOT_TOKEN$/i.test(key))):consult?{...process.env,HQ_DRIVE_READ_ONLY:'1'}:undefined,
+        cwd,env:claudeEnvironment({thanos,peerDialogue,consult,reviewSettings}),
         windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false,detached:process.platform !== 'win32',
       });
     }

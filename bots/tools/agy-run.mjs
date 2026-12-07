@@ -6,10 +6,12 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
-export const AGY_MODEL = 'gemini-4-argon-medium';
+export const AGY_MODEL = 'gemini-4-carbon-medium';
+export class AgyError extends Error {}
 const MAX_INPUT_BYTES = 400_000;
 const MAX_REVIEW_PROMPT_BYTES = 1_000_000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+const MAX_DIAGNOSTIC_CHARS = 8_192;
 const PROFILES = new Map([
   ['review', {agent: 'hq-review-agent', tools: [], rule: 'Use only the text supplied in the prompt. Reply directly without tools.'}],
   ['research', {agent: 'hq-market-research-agent', tools: ['search_web', 'read_url_content'],
@@ -33,22 +35,51 @@ export function unwrapFencedOutput(text) {
   return body.slice(0, closing.index).replace(/\r?\n$/, '');
 }
 
-export function runCli({cmd, args, input, engine, env, timeoutMs, spawnFn, setup, verifyInit,
+function agyDiagnostic(stderr, output) {
+  // Only inspect failed protocol events and stderr. Neither is included in the user-facing error.
+  const details = [stderr];
+  for (const line of output.split(/\r?\n/)) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event?.event === 'error') details.push(event.error || event);
+    if (event?.event === 'result' && event.result?.status !== 'SUCCESS') details.push(event.result);
+  }
+  const diagnosis = details.map(detail => typeof detail === 'string' ? detail : JSON.stringify(detail)).join('\n');
+  const loginRequired = /\b(?:unauthenticated|not[_ -]authenticated|authentication[_ -](?:required|failed)|login[_ -]required|please log in|not logged in)\b|인증\s*필요|로그인\s*(?:필요|해\s*주세요)/i;
+  const authExpired = /\b(?:invalid[_ -]grant|(?:authentication|token|session|credentials?)[_ -](?:(?:has|have|is)[_ -])?expired|401 unauthorized)\b|"(?:code|status)":401\b|인증\s*만료/i;
+  if (loginRequired.test(diagnosis) || authExpired.test(diagnosis)) {
+    return new AgyError('Antigravity 인증이 만료됐거나 로그인이 필요합니다.');
+  }
+  const modelUnavailable = /\b(?:(?:unknown|invalid|unsupported)[_ -]model|model[_ -](?:not[_ -]found|unavailable)|no such model|failed to (?:find|resolve) (?:the )?model)\b/i;
+  const modelMessage = /\bmodel[^\r\n]{0,120}(?:does not exist|not found|not available|not supported)\b|모델[^\r\n]{0,100}(?:없습니다|찾을 수 없|지원하지 않)/i;
+  if (modelUnavailable.test(diagnosis) || modelMessage.test(diagnosis)) {
+    return new AgyError('Antigravity에서 요청한 모델을 찾을 수 없습니다.');
+  }
+  return null;
+}
+
+export function runCli({cmd, args, input, engine, env, timeoutMs, spawnFn, setup, verifyInit, parseOutput,
   tempPrefix = 'agy-run-', exitError}) {
   return new Promise((resolve, reject) => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix));
     const cleanup = () => fs.rmSync(cwd, {recursive: true, force: true});
+    const isAgy = engine === 'Antigravity';
+    const CliError = isAgy ? AgyError : Error;
+    const launchError = error => isAgy && error?.code === 'ENOENT'
+      ? new AgyError('Antigravity 실행 파일을 찾을 수 없습니다.')
+      : new CliError(`${engine} CLI 실행 실패. 설치 상태를 확인하세요.`);
     let child;
     try {
       setup?.(cwd);
       child = spawnFn(cmd, args, {cwd, env, windowsHide: true});
-    } catch {
+    } catch (error) {
       cleanup();
-      reject(new Error(`${engine} CLI 실행 실패. 설치 상태를 확인하세요.`));
+      reject(launchError(error));
       return;
     }
-    let out = '', bytes = 0, sent = !verifyInit;
+    let out = '', stderr = '', bytes = 0, sent = !verifyInit;
     let stopped, stopTimer, settled = false;
+    const diagnostic = () => isAgy ? agyDiagnostic(stderr, out) : null;
     const finish = (error, output) => {
       if (settled) return;
       settled = true;
@@ -61,13 +92,13 @@ export function runCli({cmd, args, input, engine, env, timeoutMs, spawnFn, setup
     };
     const stop = reason => {
       if (stopped) return;
-      stopped = new Error(`${engine} ${reason}`);
+      stopped = new CliError(`${engine} ${reason}`);
       // 대체 실행 전 종료를 기다린다. 자식이 상속한 파이프 때문에 close가 지연돼도 복귀할 수 있다.
       stopTimer = setTimeout(() => {
         child.stdin.destroy();
         child.stdout.destroy();
         child.stderr.destroy();
-        finish(stopped);
+        finish(diagnostic() ?? stopped);
       }, 2_000);
       child.kill('SIGKILL');
     };
@@ -91,16 +122,22 @@ export function runCli({cmd, args, input, engine, env, timeoutMs, spawnFn, setup
       sent = true;
       child.stdin.end(input);
     });
-    // CLI 진단에는 인증 정보나 입력이 포함될 수 있어 외부에 전달하지 않는다.
-    child.stderr.resume();
+    if (isAgy) {
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', text => { stderr = (stderr + text).slice(-MAX_DIAGNOSTIC_CHARS); });
+    } else child.stderr.resume();
     child.stdin.on('error', () => {});
-    child.on('error', () => {
-      if (!stopped) finish(new Error(`${engine} CLI 실행 실패. 설치 상태를 확인하세요.`));
+    child.on('error', error => {
+      if (!stopped) finish(launchError(error));
     });
     child.on('close', code => {
-      if (stopped) finish(stopped);
-      else if (code === 0 && sent && out.trim()) finish(null, out.trim());
-      else finish(exitError?.(code) ?? new Error(`${engine} 실패(종료 코드 ${code ?? '없음'})`));
+      if (stopped) finish(diagnostic() ?? stopped);
+      else if (code === 0 && sent && out.trim()) {
+        const output = out.trim();
+        try { finish(null, parseOutput ? parseOutput(output, stderr) : output); }
+        catch (error) { finish(error); }
+      }
+      else finish(diagnostic() ?? exitError?.(code) ?? new CliError(`${engine} 실패(종료 코드 ${code ?? '없음'})`));
     });
     if (sent) child.stdin.end(input);
   });
@@ -135,26 +172,26 @@ function matchesInit(line, agent) {
   }
 }
 
-function readAgyResponse(output, profile) {
+function readAgyResponse(output, stderr, profile) {
   let events;
   try {
     events = output.split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
   } catch {
-    throw new Error('Antigravity 응답 형식 오류');
+    throw new AgyError('Antigravity 응답 형식 오류');
   }
 
   let searched = false;
   for (const {step_update: step} of events.filter(event => event?.event === 'step_update')) {
-    if (step?.subagent_info) throw new Error('Antigravity에서 허용하지 않은 도구가 호출됐습니다.');
+    if (step?.subagent_info) throw new AgyError('Antigravity에서 허용하지 않은 도구가 호출됐습니다.');
     if (step?.step_type !== 'tool' && !step?.tool_name && !step?.tool_info) continue;
     const name = step.tool_name || step.tool_info?.name;
-    if (!profile.tools.includes(name) || (step.tool_info?.name && step.tool_info.name !== name)) throw new Error('Antigravity에서 허용하지 않은 도구가 호출됐습니다.');
+    if (!profile.tools.includes(name) || (step.tool_info?.name && step.tool_info.name !== name)) throw new AgyError('Antigravity에서 허용하지 않은 도구가 호출됐습니다.');
     if (name === 'search_web' && step.state === 'DONE' && !step.tool_info?.error) searched = true;
   }
 
   const {result} = events.findLast(event => event?.event === 'result') ?? {};
   if (result?.status !== 'SUCCESS' || typeof result.response !== 'string' || !result.response.trim()) {
-    throw new Error('Antigravity 응답 없음');
+    throw agyDiagnostic(stderr, output) ?? new AgyError('Antigravity 응답 없음');
   }
   return {response: result.response.trim(), searched};
 }
@@ -219,14 +256,14 @@ function researchPrompt(prompt, observedOn) {
 
 export async function runAgy(prompt, {mode = 'review', spawnFn = spawn, timeoutMs = 120_000, env = process.env} = {}) {
   const profile = PROFILES.get(mode);
-  if (!profile) throw new Error('Antigravity 실행 모드는 review 또는 research여야 합니다.');
-  if (!nonempty(prompt)) throw new Error('Antigravity에 보낼 입력이 비어 있습니다.');
+  if (!profile) throw new AgyError('Antigravity 실행 모드는 review 또는 research여야 합니다.');
+  if (!nonempty(prompt)) throw new AgyError('Antigravity에 보낼 입력이 비어 있습니다.');
   // 기존 리뷰는 산출물 외에 지침과 채점 기준을 함께 보내므로 여유를 둔다.
   if (Buffer.byteLength(prompt) > (mode === 'research' ? MAX_INPUT_BYTES : MAX_REVIEW_PROMPT_BYTES)) {
-    throw new Error('Antigravity에 보낼 입력이 너무 큽니다.');
+    throw new AgyError('Antigravity에 보낼 입력이 너무 큽니다.');
   }
   const executable = env.AGY_BIN || env.AGY_REVIEW_BIN;
-  if (executable && !path.isAbsolute(executable)) throw new Error('AGY_BIN 또는 AGY_REVIEW_BIN에는 절대 경로를 지정하세요.');
+  if (executable && !path.isAbsolute(executable)) throw new AgyError('AGY_BIN 또는 AGY_REVIEW_BIN에는 절대 경로를 지정하세요.');
   const args = [
     '--agent', profile.agent, '--model', AGY_MODEL,
     '--mode', 'plan', '--sandbox', '--disable-slash-commands',
@@ -238,11 +275,11 @@ export async function runAgy(prompt, {mode = 'review', spawnFn = spawn, timeoutM
   // CLI 로그인에 필요한 실행 환경만 넘긴다. 봇 토큰과 Gemini API 키는 전달하지 않는다.
   const runtimeEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
     /^(PATH|HOME|USER|LOGNAME|USERPROFILE|APPDATA|LOCALAPPDATA|SYSTEMROOT|WINDIR|TEMP|TMP|TMPDIR|LANG|LC_ALL|LC_CTYPE)$/i.test(key)));
-  const output = await runCli({
+  const {response, searched} = await runCli({
     cmd: executable || 'agy', args, input, engine: 'Antigravity', env: runtimeEnv, timeoutMs, spawnFn,
     setup: cwd => setupProfile(cwd, profile), verifyInit: line => matchesInit(line, profile.agent),
+    parseOutput: (output, stderr) => readAgyResponse(output, stderr, profile),
   });
-  const {response, searched} = readAgyResponse(output, profile);
   if (mode === 'review') return response;
   if (!searched) throw new Error('Antigravity에서 완료된 웹 검색을 확인하지 못했습니다.');
   return parseResearchOutput(response, observedOn);
