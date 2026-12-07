@@ -73,3 +73,4 @@ HJ가 확정한 운영 결정을 날짜순으로 쌓는다. 프로젝트 고유 
 | 2026-12-06 | Cap 맞춤 권한 프로필을 임시로 끈다(기본 off, `CAP_PERMISSION_PROFILE=on`으로 복구). Codex가 프로필 붙은 작업을 거부해 Cap이 멈췄기 때문이다(#70). 풀린 제한: `~/work` 밖 쓰기 거부, 민감 경로 읽기 거부, `/tmp` 거부, `!path` 승인. 되돌릴 조건: Codex 업데이트 시 즉시 on으로 시험, 늦어도 bemyagent 제출 다음 날(12-12) 재점검 | HJ 결정(안 1) |
 | 2026-12-07 | Reed 호출 스크립트 `bots/tools/reed-call.mjs`를 둔다. Tony 작업 모드에는 이 스크립트만 허용하고 tmux 자체는 허용하지 않는다. Cap은 샌드박스가 막으면 Tony에게 부탁한다 | HJ 결정(2026-12-06)의 구현. hq #66 |
 | 2026-12-07 | Antigravity의 Claude/GPT·Gemini 한도를 예비 한도로 쓴다(조사·요약·검토·초안). Cap은 `agy-run.mjs` 실행만 디스코드 승인 없이 자동 승인한다(정확한 스크립트 경로, 셸 메타문자 없음). 입력 파일은 `~/work` 안·비밀 파일 제외. 코드 수정과 다른 명령 자동 승인은 제외 | HJ 결정. hq #77 |
+| 2026-12-07 | Antigravity에서 쓰는 Claude 모델은 Opus로 한다. Sonnet은 허용 목록에 넣지 않는다. `--model claude`는 agy에서 확인한 Opus id로 연결한다 | HJ 결정("sonnet은 너무 약해"). hq #77 |

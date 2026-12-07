@@ -67,7 +67,7 @@ HJ가 정한 기준이며 모든 대표·서브에이전트에 적용한다.
 일을 맡기거나 직접 하기 전에, 아래 순서로 가장 앞 단계에서 끝낼 수 있는지 먼저 본다. 앞 단계로 되면 다음 단계로 넘어가지 않는다(2026-12-01 HJ 결정).
 
 1. **스크립트·기존 도구**: `bots/tools/` 스크립트, `gh`, `git`, 테스트 명령, 저장소의 기존 스크립트. 정해진 변환·집계·조회는 AI 없이 한다.
-2. **무료·저가 외부 모델**: Antigravity(`agy-run.mjs`, 검색·수집), Gemini(리뷰). Claude Max·Codex 한도가 부족하거나 파일을 고치지 않는 조사·요약·검토·초안이면 Antigravity의 Claude/GPT를 예비 한도로 쓴다(`--model`, 2026-12-07 HJ 결정). `실행 경로`에는 `2단계(agy:claude)`처럼 모델을 적는다.
+2. **무료·저가 외부 모델**: Antigravity(`agy-run.mjs`, 검색·수집), Gemini(리뷰). Claude Max·Codex 한도가 부족하거나 파일을 고치지 않는 조사·요약·검토·초안이면 Antigravity의 Claude/GPT를 예비 한도로 쓴다(`--model`, 2026-12-07 HJ 결정). Claude는 Opus만 쓰고 Sonnet은 쓰지 않는다(2026-12-07 HJ). `실행 경로`에는 `2단계(agy:claude)`처럼 모델을 적는다.
 3. **서브에이전트**: researcher, challenger, reviewer, editor, implementer, qa, release.
 4. **대표 에이전트가 직접**: Tony·Thanos(Claude), Cap(Codex).
 
