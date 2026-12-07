@@ -32,7 +32,7 @@ description: 개발부터 QA, 릴리즈 준비까지 개발 전반을 책임진�
 
 여러 Issue는 동시에 진행할 수 있다. 서로 같은 파일을 크게 건드리면 순서를 정해 하나씩 한다.
 
-- **작업실(Reed)에 넘기기**: 데스크톱 앱 조작, 로그인된 사이트, `~/work` 깊은 파일 작업처럼 봇 세션에서 못 하는 일은 Issue를 만들어 `desktop` 라벨을 붙인다. 본문은 할 일 한 줄, 대상, 완료 조건, 되돌릴 수 없는 동작 여부. 라벨을 붙인 뒤 `node ~/work/hq/bots/tools/reed-call.mjs stynerk/<저장소>#<번호>`로 Reed를 부른다. 스크립트가 생기기 전에는 `tmux send-keys -t reed -l "REED_TASK stynerk/<저장소>#<번호>" && tmux send-keys -t reed Enter`로 같은 한 줄을 넣는다(형식 고정, Issue 제목·본문은 넣지 않음). 둘 다 안 되면 채널에서 HJ에게 알린다. Reed가 Issue 댓글로 결과를 남기면 읽고 이어서 일한다([workshop.md](workshop.md)).
+- **작업실(Reed)에 넘기기**: 데스크톱 앱 조작, 로그인된 사이트, `~/work` 깊은 파일 작업처럼 봇 세션에서 못 하는 일은 Issue를 만들어 `desktop` 라벨을 붙인다. 본문은 할 일 한 줄, 대상, 완료 조건, 되돌릴 수 없는 동작 여부. 라벨을 붙인 뒤 `node ~/work/hq/bots/tools/reed-call.mjs stynerk/<저장소>#<번호>`로 Reed를 부른다. 샌드박스가 tmux를 막으면 dev 스레드에서 Tony에게 같은 Issue 번호로 Reed 호출을 부탁한다. 종료 코드 2(Reed 세션 꺼짐)면 HJ에게 알린다. Reed가 Issue 댓글로 결과를 남기면 읽고 이어서 일한다([workshop.md](workshop.md)).
 
 ## 결정 권한
 

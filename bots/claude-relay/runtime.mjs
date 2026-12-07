@@ -39,6 +39,9 @@ export function cliFailureReason(output,stderr){
 export {DRIVE_TOOL};
 export const driveReadRules=(tool=DRIVE_TOOL)=>[`Bash(node ${tool} read)`,`Bash(node ${tool} read *)`];
 export const driveRules=(tool=DRIVE_TOOL)=>[`Bash(node ${tool} send *)`,...driveReadRules(tool)];
+// Reed: only the absolute reed-call script, which checks the Issue and types one fixed line into tmux (2026-12-06 HJ, hq #66).
+export const REED_CALL_TOOL=path.join(path.dirname(DRIVE_TOOL),'reed-call.mjs');
+export const reedCallRules=(tool=REED_CALL_TOOL)=>[`Bash(node ${tool} *)`];
 const shellQuote=value=>`'${value.replaceAll("'", "'\\''")}'`;
 const consultDriveHook=fileURLToPath(new URL('./consult-drive-hook.mjs',import.meta.url));
 const consultSettings=JSON.stringify({hooks:{PreToolUse:[{matcher:'Bash',hooks:[{
@@ -55,7 +58,7 @@ export function claudeArgs(promptFile,{sessionId,consult=false,thanos=false,mark
   // Drive: only drive.mjs send/read by absolute path, never rclone itself (it could upload any local file) (2026-11-27 HJ).
   const readOnly=consult||thanos;
   const tools=thanos?['WebSearch','WebFetch']:consult?['Read','Glob','Grep','Bash']:['Read','Edit','Write','Glob','Grep','WebSearch','WebFetch','Task','TodoWrite','Bash'];
-  const allowed=thanos?[...tools,THANOS_MARKET_TOOL,THANOS_DRIVE_TOOL]:consult?[...tools.filter(t=>t!=='Bash'),...driveReadRules()]:[...tools.filter(t=>t!=='Bash'),'Bash(git *)','Bash(gh *)','Bash(node *gemini-review.mjs *)','Bash(pm2 ls)',...driveRules()];
+  const allowed=thanos?[...tools,THANOS_MARKET_TOOL,THANOS_DRIVE_TOOL]:consult?[...tools.filter(t=>t!=='Bash'),...driveReadRules()]:[...tools.filter(t=>t!=='Bash'),'Bash(git *)','Bash(gh *)','Bash(node *gemini-review.mjs *)','Bash(pm2 ls)',...driveRules(),...reedCallRules()];
   // --strict-mcp-config: user/plugin MCP servers (e.g. the old Discord plugin) must not load in relay sessions.
   const args=['-p','--output-format','json','--append-system-prompt-file',promptFile,'--permission-mode',readOnly?'plan':'acceptEdits','--strict-mcp-config','--tools',tools.join(','),'--allowedTools',...allowed];
   if(thanos)args.push('--restricted','--disable-slash-commands','--mcp-config',thanosMarketConfig(marketEnv));
