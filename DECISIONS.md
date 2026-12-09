@@ -74,3 +74,4 @@ HJ가 확정한 운영 결정을 날짜순으로 쌓는다. 프로젝트 고유 
 | 2026-12-07 | Reed 호출 스크립트 `bots/tools/reed-call.mjs`를 둔다. Tony 작업 모드에는 이 스크립트만 허용하고 tmux 자체는 허용하지 않는다. Cap은 샌드박스가 막으면 Tony에게 부탁한다 | HJ 결정(2026-12-06)의 구현. hq #66 |
 | 2026-12-07 | Antigravity의 Claude(Opus만, Sonnet 제외)/GPT·Gemini 한도를 예비 한도로 쓴다(조사·요약·검토·초안). Cap은 `agy-run.mjs` 실행만 디스코드 승인 없이 자동 승인한다(정확한 스크립트 경로, 셸 메타문자 없음). 입력 파일은 `~/work` 안·비밀 파일 제외. 코드 수정과 다른 명령 자동 승인은 제외 | HJ 결정. hq #77 |
 | 2026-12-08 | Antigravity 기본 모델을 `gemini-4-carbon-medium`에서 `gemini-4-neon-medium`으로 바꾼다(Fury·Loki·Thanos 검색 공통). 문제가 생기면 `bots/tools/agy-run.mjs`의 `AGY_MODEL` 한 줄로 되돌린다 | HJ 결정 |
+| 2026-12-09 | 에이전트는 디스코드 대화를 보고 논의한다. (A) Tony·Cap·Thanos 모두 현재 채널·스레드의 최근 대화(지난 답 이후, 최대 30개)를 참고 자료로 받는다. (B) 프로젝트 채널과 #hq에서 Tony·Cap·Thanos가 서로 멘션해 논의하고, 봇마다 3번에 닿으면 Tony가 HJ에게 쟁점·선택지·추천안을 보고하고 선택을 요청한다. Cap은 논의 모드에서 읽기 전용, 구현은 dev 스레드 인계로만. #53은 이 결정으로 합친다 | HJ 결정. hq #81 |
