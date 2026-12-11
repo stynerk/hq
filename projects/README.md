@@ -10,6 +10,7 @@
 | [our-adventure](our-adventure.md) | Our Adventure | active | stynerk/OurAdventure |
 | [bemyagent](bemyagent.md) | 비마이에이전트 공모전 | paused | stynerk/bemyagent (private) |
 | [langchain](langchain.md) | LangChain Personal Agent Hackathon | active | stynerk/langchain (private) |
+| [hjcompany](hjcompany.md) | HJ Company 전략기획실 | active | stynerk/hjcompany (private) |
 
 `status`: `active`(에이전트가 스스로 일한다), `paused`(HJ가 부를 때만 답한다), `archived`(답하지 않는다).
 

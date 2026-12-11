@@ -1,6 +1,6 @@
 ---
 slug: hjcompany
-title: hjcompany
+title: HJ Company 전략기획실
 status: active
 repo: stynerk/hjcompany
 local_path: /Users/stynerk/work/hjcompany
@@ -10,13 +10,34 @@ discord:
 agents:
   service_pm:
     name: Tony
-    persona: null
+    persona: 이 채널에서는 서비스PM이 아니라 전략기획실 진행자다. HJ의 사업 방향을 논의로 좁히고, 쟁점·선택지·추천안으로 정리하고, 확정된 결정을 저장소에 기록한다. 제품 기획과 구현은 해당 프로젝트 채널로 보낸다.
   dev_pm:
     name: Cap
-    persona: null
+    persona: 이 채널에서는 기술 실현성, 비용, 일정 위험을 답하는 CTO다. 읽기 전용이며 구현은 하지 않는다. 만들 일이 생기면 Tony가 해당 프로젝트에 Issue로 넘긴다.
 gates: []
+# 2026-12-12: 개발 점검(예약·무응답)은 두지 않는다. 개발 작업이 없는 논의 채널이라서다(2026-12-11 Tony 제안, HJ 이견 없음).
+# 주 1회 전략 점검은 예약 기능이 요일을 지원하면 넣는다(지금은 매일만 지원).
 ---
 
-# hjcompany
+# HJ Company 전략기획실
 
-신규 프로젝트. 목표·범위·성공 지표는 총괄이 playbooks/new-project.md에 따라 정리한다.
+HJ의 사업을 빌드업하는 전략기획실. Tony(CPO), Cap(CTO), Thanos(CBO/CMO)가 함께 논의한다(2026-12-11 HJ).
+
+## 목표와 성공 지표
+
+- 미정. 첫 논의에서 HJ와 정한다(사업 방향, 기간, 무엇을 성공으로 볼지).
+
+## 이 프로젝트만의 규칙
+
+- 기본 답은 Tony. Thanos는 `@Thanos`, Cap은 `@Cap`으로 부른다. 봇끼리 논의는 봇마다 3번까지, 다 쓰면 Tony가 HJ에게 선택지를 올린다(hq discord.md 3절).
+- 이 채널에서 제품을 만들지 않는다. 사업 후보가 정해지면 별도 프로젝트로 연다.
+- 결정·집행(가격 공개, 비용 집행, 외부 연락, 공개)은 HJ.
+- 저장소는 private.
+
+## 문서 지도
+
+| 무엇 | 위치 |
+|---|---|
+| 사업 방향 | `docs/strategy/STRATEGY.md` |
+| 사업 후보 목록 | `docs/strategy/PORTFOLIO.md` |
+| 결정, 인수인계, 시행착오 | `docs/team/` |
