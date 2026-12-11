@@ -385,8 +385,7 @@ async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
     const opts = {$profile: 'business', ...threadOptions({cwd: ctx.cwd, readOnly, attachmentDirectory: prepared.attachmentDirectory, grant: validation}),
       developerInstructions: ctx.developerInstructions};
     let opened;
-    if (grant || hasImages) {
-      // Image inputs are scoped to this turn, including the files delegated to subagents.
+    if (grant) {
       const result = await rpc.request('thread/start', {...opts, ephemeral: true});
       assertThreadPolicy(result, opts);
       opened = {threadId: result.thread.id};
