@@ -12,6 +12,8 @@ export const BOT_EXCHANGE_LIMIT = 6;
 const mentionRe = id => new RegExp(`<@!?${id}>`, 'g');
 const mentions = (text, id) => !!id && mentionRe(id).test(text);
 const stripMention = (text, id) => (id ? text.replace(mentionRe(id), '') : text).trim();
+const hasAttachments = message => (message.attachments?.size || message.attachments?.length || 0) > 0;
+export const ATTACHMENT_REQUEST = '첨부파일을 읽고 내용을 확인해 주세요.';
 
 export function refreshProjectRoute(route, reg, channel) {
   if (!route.project) return route;
@@ -141,7 +143,7 @@ function classifyThanos(m, reg) {
   const raw = m.content || '';
   const peer = fromTony && businessDirection(m, reg)?.side === 'tony';
   if ((!fromOwner && !peer) || !mentions(raw, reg.thanosBotId)) return {kind: 'ignore'};
-  const text = stripMention(raw, reg.thanosBotId);
+  const text = stripMention(raw, reg.thanosBotId) || (fromOwner && (hasAttachments(m) || m.reference?.messageId) ? ATTACHMENT_REQUEST : '');
   if (!text || text.startsWith('!')) return {kind: 'ignore'};
   const project = locate(reg, m.channel)?.project;
   return {kind: 'chat', lane: String(m.channel.id), text, project, ...(peer ? {mode: 'peer-tony'} : {})};
@@ -161,10 +163,10 @@ export function classify(m, {self, reg, repliesToSelf = false, exchangeCount = 0
   if (m.author.id === selfId) return ignore('self');
   const raw = (m.content || '').trim();
   const text = stripMention(raw, selfId);
-  const hasFiles = (m.attachments?.size || m.attachments?.length || 0) > 0;
+  const hasFiles = hasAttachments(m);
   const isOwner = m.author.id === reg.ownerId && !m.author.bot;
   const isPeer = !!peerId && m.author.id === peerId && m.author.bot;
-  const ownerText = text || (hasFiles ? '첨부파일을 읽고 내용을 확인해 주세요.' : '');
+  const ownerText = text || (hasFiles ? ATTACHMENT_REQUEST : '');
 
   // DM: HJ만. Claude는 총괄, Codex는 hq 읽기 대화.
   if (!m.guildId) {
@@ -223,7 +225,7 @@ export function classify(m, {self, reg, repliesToSelf = false, exchangeCount = 0
     const consult = self === 'claude' && place === 'main' && calledSelf && /^!consult\s+([\s\S]+)$/.exec(cleaned);
     if (consult) return {kind: 'chat', ...base, mode: 'consult', text: consult[1].trim()};
     if (cleaned.startsWith('!')) return {kind: 'command', text: cleaned, scope: 'project', ...base};
-    return {kind: 'chat', ...base, mode: 'owner', text: cleaned || (hasFiles ? '첨부파일을 읽고 내용을 확인해 주세요.' : '!help')};
+    return {kind: 'chat', ...base, mode: 'owner', text: cleaned || (hasFiles ? ATTACHMENT_REQUEST : '!help')};
   }
 
   if (isPeer) {
