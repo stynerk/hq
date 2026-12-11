@@ -1,7 +1,7 @@
 ---
 slug: bemyagent
 title: 비마이에이전트 공모전
-status: active
+status: paused
 repo: stynerk/bemyagent
 local_path: /Users/stynerk/work/bemyagent
 discord:
