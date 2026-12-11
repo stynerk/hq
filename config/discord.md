@@ -49,6 +49,9 @@ project_channels:
   langchain:
     channel_id: "1580877467814731837"
     dev_thread_id: "1580877472566878218"
+  hjcompany:
+    channel_id: "1581052601422839809"
+    dev_thread_id: "1581052604752863423"
 ---
 
 # 디스코드 ID
