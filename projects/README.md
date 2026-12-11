@@ -8,7 +8,8 @@
 |---|---|---|---|
 | [onemorestep](onemorestep.md) | onemorestep (미리내) | active | stynerk/onemorestep |
 | [our-adventure](our-adventure.md) | Our Adventure | active | stynerk/OurAdventure |
-| [bemyagent](bemyagent.md) | 비마이에이전트 공모전 | active | stynerk/bemyagent (private) |
+| [bemyagent](bemyagent.md) | 비마이에이전트 공모전 | paused | stynerk/bemyagent (private) |
+| [langchain](langchain.md) | LangChain Personal Agent Hackathon | active | stynerk/langchain (private) |
 
 `status`: `active`(에이전트가 스스로 일한다), `paused`(HJ가 부를 때만 답한다), `archived`(답하지 않는다).
 
