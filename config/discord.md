@@ -46,6 +46,9 @@ project_channels:
   bemyagent:
     channel_id: "1576768208525066261"
     dev_thread_id: "1576768211532386465"
+  langchain:
+    channel_id: "1580877467814731837"
+    dev_thread_id: "1580877472566878218"
 ---
 
 # 디스코드 ID
