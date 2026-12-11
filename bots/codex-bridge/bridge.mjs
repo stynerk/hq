@@ -368,10 +368,13 @@ async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
     const attachmentScope = `${key}|owner:${reg.ownerId}|bot:${reg.codexBotId}`;
     const prompt = grant ? `${ctx.text}\n\n[브리지가 승인한 외부 경로]\n${JSON.stringify({path: grant.path, access: grant.access})}` : ctx.text;
     const prepared = await attachmentStore.prepare(m, attachmentScope, prompt,
-      source => trustedAttachmentSource(source, reg, route), isMac ? stageAttachmentFiles : undefined);
+      source => trustedAttachmentSource(source, reg, route), isMac ? stageAttachmentFiles : undefined,
+      {imageOwnerId: reg.ownerId});
     cleanup = prepared.cleanup;
     if (prepared.errors.length) await send(m.channel, '첨부 처리 실패:\n' + prepared.errors.join('\n'));
     if (prepared.blocked || epoch !== lane.epoch) return;
+    const hasImages = prepared.files.some(file => file.image);
+    if (hasImages && (registry.get().ownerId !== reg.ownerId || registry.lastError)) return;
     if (grant && (registry.get().ownerId !== grant.ownerId || registry.lastError)) {
       throw new Error('승인한 실행 범위를 유지할 수 없어 요청을 취소했습니다.');
     }
@@ -382,7 +385,8 @@ async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
     const opts = {$profile: 'business', ...threadOptions({cwd: ctx.cwd, readOnly, attachmentDirectory: prepared.attachmentDirectory, grant: validation}),
       developerInstructions: ctx.developerInstructions};
     let opened;
-    if (grant) {
+    if (grant || hasImages) {
+      // Image inputs are scoped to this turn, including the files delegated to subagents.
       const result = await rpc.request('thread/start', {...opts, ephemeral: true});
       assertThreadPolicy(result, opts);
       opened = {threadId: result.thread.id};
