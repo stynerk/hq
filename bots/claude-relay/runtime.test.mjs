@@ -7,7 +7,9 @@ import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-import {LaneQueue,claudeArgs,runClaude,stageClaudeImages,importedToken,relayInstructions,serviceWorkspace,DRIVE_TOOL,driveRules,driveReadRules,REED_CALL_TOOL,reedCallRules} from './runtime.mjs';
+import {LaneQueue,claudeArgs,runClaude,attachmentTurn,stageClaudeImages,importedToken,relayInstructions,serviceWorkspace,DRIVE_TOOL,driveRules,driveReadRules,REED_CALL_TOOL,reedCallRules} from './runtime.mjs';
+import {collectDiscordImages} from '../shared/discord-images.mjs';
+import {classify} from '../shared/routing.mjs';
 import {permitsConsultDrive} from './consult-drive-hook.mjs';
 import {cliFailureReason} from './runtime.mjs';
 import {validateProject} from './provision.mjs';
@@ -202,6 +204,48 @@ test('Claude image staging gives only generated read-only paths to the request a
    if(process.platform!=='win32')assert.equal(fs.statSync(image).mode&0o777,0o400);
  }finally{staged.cleanup();}
  assert.equal(fs.existsSync(image),false);
+});
+
+test('attachment processing status follows ordinary text and leaves attachment-only failures at the notice',async()=>{
+ const message={id:'1',author:{id:'owner'},guildId:'guild',channel:{id:'hq'},attachments:[
+  {name:'secret.heic',url:'https://cdn.discordapp.com/attachments/1/2/private?hm=synthetic'},
+  {name:'private.pdf',url:'https://cdn.discordapp.com/attachments/1/3/secret'},
+ ]};
+ const unreadable=await collectDiscordImages(message,{ownerId:'owner',fetchImpl:assert.fail});
+ const turn=attachmentTurn({...unreadable,hasText:true});
+ assert.equal(turn.stop,false);
+ assert.match(turn.context,/이미지 0장 처리/);
+ assert.match(turn.context,/JPG나 화면 캡처로 올려 주세요/);
+ assert.match(turn.context,/JPG, PNG, WebP 이미지만 읽을 수 있습니다/);
+ assert.doesNotMatch(turn.context,/secret|private|discordapp|synthetic/);
+ assert.ok(turn.context.includes(turn.notice));
+ assert.equal(attachmentTurn({...unreadable,hasText:false}).stop,true);
+
+ const images=Array.from({length:4},()=>({mediaType:'image/png'}));
+ const partial=attachmentTurn({images,notices:['첨부는 한 요청에 최대 4장까지 읽을 수 있습니다.'],description:'보이는 화면',hasText:true});
+ assert.equal(partial.stop,false);
+ assert.equal(partial.hasImages,true);
+ assert.match(partial.context,/이미지 4장 처리\n첨부는 한 요청에 최대 4장/);
+ assert.match(partial.context,/보이는 화면/);
+});
+
+test('a bare @Tony reply to an attachment-free message keeps the existing routed prompt',async()=>{
+ const project={slug:'active',status:'active'};
+ const reg={ownerId:'1',claudeBotId:'2',codexBotId:'3',guildId:'4',hqChannelId:'5',
+  byChannel:new Map([['6',{kind:'main',project}]])};
+ for(const channel of [{id:'5'},{id:'6'}]){
+  const message={id:'8',author:{id:'1',bot:false},content:'<@2>',guildId:'4',channel,
+   reference:{messageId:'7',channelId:channel.id}};
+  const route=classify(message,{self:'claude',reg});
+  assert.equal(route.kind,'chat');
+  const files=await collectDiscordImages(message,{ownerId:reg.ownerId,fetchImpl:assert.fail,
+   fetchReference:async()=>({...message,id:'7',author:{id:'3',bot:true},content:'Cap 응답'})});
+  const turn=attachmentTurn({...files,hasText:false});
+  assert.equal(turn.stop,false);
+  assert.equal(turn.hasImages,false);
+  assert.equal(turn.notice,undefined);
+  assert.equal(route.text+turn.context,channel.id===reg.hqChannelId?'':'!help');
+ }
 });
 test('project names reject traversal and arbitrary shell syntax',()=>{validateProject('example-app','owner/repo');for(const slug of ['../bad','x;calc','Bad','a/b'])assert.throws(()=>validateProject(slug,'owner/repo'));assert.throws(()=>validateProject('valid','../oops/three'));});
 test('token importer reads quoted env token without displaying it',()=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hq-test-'));const file=path.join(dir,'.env');try{fs.writeFileSync(file,'DISCORD_BOT_TOKEN="test-token"\n');assert.equal(importedToken(file),'test-token');}finally{fs.rmSync(dir,{recursive:true});}});
