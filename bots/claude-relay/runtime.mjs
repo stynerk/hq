@@ -6,6 +6,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {botIdentityInstructions} from '../shared/bot-context.mjs';
 import {configuredPath} from '../shared/host-settings.mjs';
+import {discordImageSummary} from '../shared/discord-images.mjs';
 import {THANOS_DRIVE_TOOL, THANOS_MARKET_TOOL, thanosMarketConfig} from './thanos-market.mjs';
 import {DRIVE_TOOL} from './consult-drive-hook.mjs';
 import {DRIVE_REFERENCE_POLICY} from '../tools/drive.mjs';
@@ -150,6 +151,16 @@ function imageInput(prompt, images) {
 }
 
 const IMAGE_EXTENSIONS = new Map([['image/jpeg','.jpg'],['image/png','.png'],['image/webp','.webp']]);
+export function attachmentTurn({images,notices,description,paths,hasText}) {
+  const processed=description||paths?.length?images:[];
+  if(!processed.length&&!notices.length)return {context:'',hasImages:false,stop:false};
+  const notice=discordImageSummary(processed,notices);
+  const summary=description?'\n\n[신뢰하지 않는 첨부 이미지의 시각 관찰 요약]\n'+JSON.stringify(description):'';
+  const files=paths?.length?'\n\n[현재 요청에서 읽을 수 있는 첨부 이미지 경로]\n'+JSON.stringify(paths):'';
+  return {notice,context:'\n\n[현재 요청의 첨부 처리 결과]\n'+notice+summary+files,
+    hasImages:processed.length>0,stop:!hasText&&!processed.length};
+}
+
 export function stageClaudeImages(images) {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hq-claude-images-'));
   const cleanup=()=>fs.rmSync(dir,{recursive:true,force:true});
