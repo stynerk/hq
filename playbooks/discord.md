@@ -14,7 +14,7 @@
 🗄 ARCHIVE       끝났거나 이전한 채널. 봇은 여기서 답하지 않는다
 ```
 
-프로젝트 채널과 dev 스레드는 총괄이 `!project new`로 만든다([new-project.md](new-project.md)). 봇에는 채널 관리 권한이 있다(2026-11-16 HJ 승인).
+프로젝트 채널과 dev 스레드는 HJ가 #hq에서 말로 요청하면 총괄이 만든다(2026-12-11 HJ 결정, 도구는 hq #86). `!project new`도 쓸 수 있다([new-project.md](new-project.md)). 봇에는 채널 관리 권한이 있다(2026-11-16 HJ 승인).
 
 ## 2. 누가 답하나
 

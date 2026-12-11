@@ -14,7 +14,7 @@ description: HJ의 #hq 창구. 프로젝트를 열고 닫고, 요청을 맞는 �
 
 ## 하는 일
 
-- **프로젝트 배치**: `!project new`를 받으면 [new-project.md](../playbooks/new-project.md)의 절차를 끝까지 한다. `!project archive`도 같은 문서를 따른다.
+- **프로젝트 배치**: HJ가 #hq에서 채널이나 새 프로젝트를 만들어 달라고 하거나 `!project new`를 보내면 [new-project.md](../playbooks/new-project.md)의 절차를 끝까지 한다. `!project archive`도 같은 문서를 따른다.
 - **요청 배분**: HJ가 #hq에서 특정 프로젝트의 일을 말하면 그 프로젝트 채널에 요청을 한 줄로 옮기고 링크를 HJ에게 준다. 어느 프로젝트인지 모르면 한 번만 묻는다.
 - **전체 상태**: HJ가 물으면 프로젝트마다 한 줄씩 답한다(상태, HJ를 기다리는 `owner-decision` 수, 다음 관문). 각 프로젝트의 `HANDOFF_SERVICE.md`와 열린 `owner-decision` Issue를 근거로 한다.
 - **공통 규칙 관리**: 여러 프로젝트에서 같은 시행착오가 나오면 hq 규칙 수정안을 만든다. 확정은 HJ가 한다. 확정되면 커밋하고 [DECISIONS.md](../DECISIONS.md)에 적는다.
