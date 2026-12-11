@@ -26,6 +26,77 @@ test('attachment-only guild/DM inputs preserve access checks and are not dropped
   assert.equal(channelInput({...m,attachments:new Map(),guildId:null},'owner','bot'),'');
 });
 
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nXcAAAAASUVORK5CYII=', 'base64');
+const photo = file('photo', 'unsanitized user filename.png', {size: PNG.length, contentType: 'image/png'});
+
+test('owner photo becomes a native image and a temporary file available for delegation', async t => {
+  const store = fixture(t, {}, async () => new Response(PNG));
+  const result = await store.prepare(message('100', 'thread-a', [photo]), 'scope', '', allowed, undefined, {imageOwnerId:'owner'});
+  t.after(result.cleanup);
+  assert.equal(result.blocked, false);
+  assert.equal(result.input[1].type, 'localImage');
+  const target = result.input[1].path;
+  assert.match(path.basename(target), /^discord-image-1\.png$/);
+  assert.deepEqual(fs.readFileSync(target), PNG);
+  assert.match(result.input[0].text, /서브에이전트/);
+  assert.doesNotMatch(result.input[0].text, /unsanitized user filename/);
+  assert.deepEqual(store.entries, {});
+  result.cleanup();
+  assert.equal(fs.existsSync(target), false);
+});
+
+test('scoped Cap turns stage only a read-only image file for the current turn', {skip:process.platform === 'win32'}, async t => {
+  const store = fixture(t, {}, async () => new Response(PNG));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-image-home-'));
+  t.after(() => fs.rmSync(home, {recursive:true, force:true}));
+  const result = await store.prepare(message('100', 'thread-a', [photo]), 'scope', '', allowed,
+    (files, options) => stageAttachmentFiles(files, {...options, home}), {imageOwnerId:'owner'});
+  assert.equal(result.blocked, false);
+  const target = result.input[1].path;
+  assert.equal(path.dirname(path.dirname(target)), result.attachmentDirectory);
+  assert.equal(fs.statSync(target).mode & 0o777, 0o400);
+  assert.deepEqual(fs.readFileSync(target), PNG);
+  result.cleanup();
+  assert.equal(fs.existsSync(target), false);
+});
+
+test('Cap image replies accept only an explicit same-channel owner photo', async t => {
+  let requests = 0;
+  const store = fixture(t, {}, async () => {requests++; return new Response(PNG);});
+  const source = message('99', 'thread-a', [photo]);
+  const prepare = (original, overrides = {}) => store.prepare({
+    ...message('100', 'thread-a', []),
+    reference: {messageId:'99', channelId:'thread-a'},
+    channel: {id:'thread-a', messages:{fetch: async () => original}},
+    fetchReference: async () => original,
+    ...overrides,
+  }, 'reply', '사진을 설명해 줘', allowed, undefined, {imageOwnerId:'owner'});
+  const good = await prepare(source);
+  t.after(good.cleanup);
+  assert.equal(good.input[1].type, 'localImage');
+  assert.equal(requests, 1);
+  for (const denied of [{...source, channel:{id:'other'}}, {...source, author:{id:'stranger',bot:false}}]) {
+    const result = await prepare(denied);
+    assert.equal(result.input.length, 1);
+  }
+  const bot = {...message('101', 'thread-a', [photo]), author:{id:'bot',bot:true}};
+  const blocked = await store.prepare(bot, 'scope', '', allowed, undefined, {imageOwnerId:'owner'});
+  assert.equal(blocked.blocked, true);
+  assert.equal(requests, 1);
+});
+
+test('mixed photos and PDFs keep PDF support and use the same HEIC guidance as Tony', async t => {
+  const store = fixture(t, {}, async url => new Response(url.pathname.includes('/photo/') ? PNG : PDF));
+  const heic = file('heic', 'iphone.heic', {contentType:'image/heic'});
+  const mixed = await store.prepare(message('100', 'thread-a', [file(), photo, heic]), 'scope', '', allowed, undefined, {imageOwnerId:'owner'});
+  t.after(mixed.cleanup);
+  assert.equal(mixed.files.filter(f => f.pdf).length, 1);
+  assert.equal(mixed.input.filter(f => f.type === 'localImage').length, 1);
+  assert.equal(mixed.errors.length, 1);
+  assert.match(mixed.errors[0], /이미지 1장 처리\nJPG나 화면 캡처로 올려 주세요/);
+  assert.equal(store.entries.scope.length, 1);
+});
+
 test('PDF download provides an existing safe local path in the exact agent input',async t=>{
   const store=fixture(t), m=message('100','thread-a',[file('a','../../CON.pdf')]);
   const result=await store.prepare(m,'business|'+conversationKey(m),'',allowed);
