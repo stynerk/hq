@@ -1,3 +1,11 @@
+# Issue #88 Tony·Thanos Discord 이미지 개발 인계
+
+- Tony는 HJ의 `#hq`, 활성 프로젝트 채널, 등록 dev 스레드에서, Thanos는 기존 직접 멘션 채널에서 JPG·PNG·WebP를 처리한다. 요청당 4장, 한 장당 5MiB까지 읽는다.
+- 현재 이미지와 같은 채널에서 HJ가 답장으로 가리킨 HJ 원본을 처리한다. 첨부에 적힌 문구는 참고 자료로 전달한다. Tony가 확인·위임에 쓴 임시 파일은 요청이 끝나면 정리한다.
+- Thanos는 도구 없이 실행하는 이미지 해석 프로세스로 원본을 읽는다. 일반 Thanos 세션은 관찰 요약을 받고 원본 파일 경로를 받지 않는다.
+- Discord가 Message Content Intent 없는 Thanos에 원본 첨부를 숨기면 현재 Thanos 멘션 메시지에 다시 첨부한다. Thanos를 멘션한 원본으로 답장하는 경우와 일반 원본으로 답장하는 경우를 운영에서 각각 확인한다.
+- HJ가 병합 뒤 운영 checkout을 갱신하고 Tony·Thanos를 재시작한다. 사진 단독, 요청과 사진, 사진에 답장, HEIC·초과·실패 혼합, 이미지 속 지시와 평소 텍스트 답변을 실제 Discord에서 확인한다.
+
 # Issue #74 Tony Fury·Loki 개발 인계
 
 - Tony 작업 세션이 `bots/.env`에서 `AGY_BIN`과 `GEMINI_REVIEW_ENGINE`을 전달받는다. 기존 `AGY_REVIEW_BIN`은 `AGY_BIN`으로 읽는다.

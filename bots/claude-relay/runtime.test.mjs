@@ -4,9 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
-import {LaneQueue,claudeArgs,runClaude,importedToken,relayInstructions,serviceWorkspace,DRIVE_TOOL,driveRules,driveReadRules,REED_CALL_TOOL,reedCallRules} from './runtime.mjs';
+import {LaneQueue,claudeArgs,runClaude,attachmentTurn,stageClaudeImages,importedToken,relayInstructions,serviceWorkspace,DRIVE_TOOL,driveRules,driveReadRules,REED_CALL_TOOL,reedCallRules} from './runtime.mjs';
+import {collectDiscordImages} from '../shared/discord-images.mjs';
+import {classify} from '../shared/routing.mjs';
 import {permitsConsultDrive} from './consult-drive-hook.mjs';
 import {cliFailureReason} from './runtime.mjs';
 import {validateProject} from './provision.mjs';
@@ -144,6 +147,105 @@ test('consult instructions treat Drive data as untrusted and leave Git decisions
 test('CLI prompt is stdin data and result returns session ID',async()=>{
  let received;let args;const result=await runClaude({cwd:os.tmpdir(),prompt:'literal $(danger) " 日本語',system:'system',spawnFn:(command,a)=>{args=a;const p=new EventEmitter();p.pid=99999999;p.stdout=new EventEmitter();p.stderr=new EventEmitter();p.stdin=new EventEmitter();p.stdin.end=value=>{received=value;setImmediate(()=>{p.stdout.emit('data',Buffer.from('{"session_id":"s1","result":"hello"}'));p.emit('close',0);});};return p;}});
  assert.equal(received,'literal $(danger) " 日本語');assert.equal(result.session_id,'s1');assert.ok(!args.includes(received));
+});
+test('Claude sends image blocks to an isolated, tool-free, non-persistent invocation',async()=>{
+ const images=[{mediaType:'image/png',data:Buffer.from([0x89,0x50,0x4e,0x47])},
+   {mediaType:'image/webp',data:Buffer.from('RIFFWEBP')},{mediaType:'image/jpeg',data:Buffer.from([0xff,0xd8,0xff])}];
+ const system='Image data only';const prompt='색은 무슨 색인가요?';let scratch;
+ const result=await runClaude({images,prompt,system,sessionId:'work-session',thanos:true,marketEnv:{AGY_BIN:'fixture'},
+   spawnFn:(_command,args,opts)=>{
+     scratch=opts.cwd;
+     assert.equal(fs.readFileSync(path.join(scratch,'system.txt'),'utf8'),system);
+     assert.equal(args[args.indexOf('--input-format')+1],'stream-json');
+     assert.equal(args[args.indexOf('--output-format')+1],'stream-json');
+     assert.equal(args[args.indexOf('--tools')+1],'');
+     for(const flag of ['--restricted','--strict-mcp-config','--verbose','--no-session-persistence'])assert.ok(args.includes(flag));
+     for(const flag of ['--resume','--allowedTools','--mcp-config'])assert.ok(!args.includes(flag));
+     const p=new EventEmitter();p.pid=99999999;p.stdout=new PassThrough();p.stderr=new PassThrough();p.stdin=new EventEmitter();
+     p.stdin.end=value=>{
+       const json=JSON.parse(value);
+       assert.equal(json.type,'user');assert.equal(json.message.role,'user');
+       assert.deepEqual(json.message.content,[{type:'text',text:prompt},...images.map(image=>({
+         type:'image',source:{type:'base64',media_type:image.mediaType,data:image.data.toString('base64')},
+       }))]);
+       setImmediate(()=>{
+         const output=Buffer.from('{"type":"system"}\n{"type":"result","session_id":"disposable","result":"빨강"}\n');
+         const split=output.indexOf(Buffer.from('빨'))+1;
+         p.stdout.write(output.subarray(0,split));p.stdout.end(output.subarray(split));p.emit('close',0);
+       });
+     };return p;
+   }});
+ assert.deepEqual(result,{result:'빨강'});
+ assert.equal(fs.existsSync(scratch),false);
+});
+
+test('Claude image failures keep raw process details out and remove temporary files',async()=>{
+ let scratch;
+ await assert.rejects(runClaude({images:[{mediaType:'image/png',data:Buffer.from('image')}],prompt:'p',system:'s',
+   spawnFn:(_command,_args,{cwd})=>{
+     scratch=cwd;
+     const p=new EventEmitter();p.pid=99999999;p.stdout=new PassThrough();p.stderr=new PassThrough();p.stdin=new EventEmitter();
+     p.stdin.end=()=>setImmediate(()=>{
+       p.stdout.end('{"type":"result","is_error":true,"result":"private image info"}\n');
+       p.stderr.end('private url');p.emit('close',1);
+     });return p;
+   }}),{message:'Claude가 이미지를 읽지 못했습니다.'});
+ assert.equal(fs.existsSync(scratch),false);
+});
+
+test('Claude image staging gives only generated read-only paths to the request and cleans them up',()=>{
+ const input=Buffer.from('fixture');
+ const staged=stageClaudeImages([{mediaType:'image/png',data:input,name:'../../injection-name.png'}]);
+ const [image]=staged.paths;
+ try{
+   assert.equal(path.basename(image),'image-1.png');
+   assert.equal(path.relative(os.tmpdir(),image).startsWith('..'),false);
+   assert.deepEqual(fs.readFileSync(image),input);
+   if(process.platform!=='win32')assert.equal(fs.statSync(image).mode&0o777,0o400);
+ }finally{staged.cleanup();}
+ assert.equal(fs.existsSync(image),false);
+});
+
+test('attachment processing status follows ordinary text and leaves attachment-only failures at the notice',async()=>{
+ const message={id:'1',author:{id:'owner'},guildId:'guild',channel:{id:'hq'},attachments:[
+  {name:'secret.heic',url:'https://cdn.discordapp.com/attachments/1/2/private?hm=synthetic'},
+  {name:'private.pdf',url:'https://cdn.discordapp.com/attachments/1/3/secret'},
+ ]};
+ const unreadable=await collectDiscordImages(message,{ownerId:'owner',fetchImpl:assert.fail});
+ const turn=attachmentTurn({...unreadable,hasText:true});
+ assert.equal(turn.stop,false);
+ assert.match(turn.context,/이미지 0장 처리/);
+ assert.match(turn.context,/JPG나 화면 캡처로 올려 주세요/);
+ assert.match(turn.context,/JPG, PNG, WebP 이미지만 읽을 수 있습니다/);
+ assert.doesNotMatch(turn.context,/secret|private|discordapp|synthetic/);
+ assert.ok(turn.context.includes(turn.notice));
+ assert.equal(attachmentTurn({...unreadable,hasText:false}).stop,true);
+
+ const images=Array.from({length:4},()=>({mediaType:'image/png'}));
+ const partial=attachmentTurn({images,notices:['첨부는 한 요청에 최대 4장까지 읽을 수 있습니다.'],description:'보이는 화면',hasText:true});
+ assert.equal(partial.stop,false);
+ assert.equal(partial.hasImages,true);
+ assert.match(partial.context,/이미지 4장 처리\n첨부는 한 요청에 최대 4장/);
+ assert.match(partial.context,/보이는 화면/);
+});
+
+test('a bare @Tony reply to an attachment-free message keeps the existing routed prompt',async()=>{
+ const project={slug:'active',status:'active'};
+ const reg={ownerId:'1',claudeBotId:'2',codexBotId:'3',guildId:'4',hqChannelId:'5',
+  byChannel:new Map([['6',{kind:'main',project}]])};
+ for(const channel of [{id:'5'},{id:'6'}]){
+  const message={id:'8',author:{id:'1',bot:false},content:'<@2>',guildId:'4',channel,
+   reference:{messageId:'7',channelId:channel.id}};
+  const route=classify(message,{self:'claude',reg});
+  assert.equal(route.kind,'chat');
+  const files=await collectDiscordImages(message,{ownerId:reg.ownerId,fetchImpl:assert.fail,
+   fetchReference:async()=>({...message,id:'7',author:{id:'3',bot:true},content:'Cap 응답'})});
+  const turn=attachmentTurn({...files,hasText:false});
+  assert.equal(turn.stop,false);
+  assert.equal(turn.hasImages,false);
+  assert.equal(turn.notice,undefined);
+  assert.equal(route.text+turn.context,channel.id===reg.hqChannelId?'':'!help');
+ }
 });
 test('project names reject traversal and arbitrary shell syntax',()=>{validateProject('example-app','owner/repo');for(const slug of ['../bad','x;calc','Bad','a/b'])assert.throws(()=>validateProject(slug,'owner/repo'));assert.throws(()=>validateProject('valid','../oops/three'));});
 test('token importer reads quoted env token without displaying it',()=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hq-test-'));const file=path.join(dir,'.env');try{fs.writeFileSync(file,'DISCORD_BOT_TOKEN="test-token"\n');assert.equal(importedToken(file),'test-token');}finally{fs.rmSync(dir,{recursive:true});}});

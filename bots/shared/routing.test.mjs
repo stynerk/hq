@@ -315,6 +315,12 @@ test('Thanos answers explicit HJ or Tony calls in eligible main channels only', 
     assert.equal(peer.mode, id === '11' ? undefined : 'peer-tony');
   }
   assert.equal(route({content: '<@!4> 가격?'}).kind, 'chat');
+  const imageOnly = {content:'<@4>',attachments:[{name:'fixture.png'}]};
+  assert.equal(route(imageOnly).text,'첨부파일을 읽고 내용을 확인해 주세요.');
+  assert.equal(route({content:'<@4>',reference:{messageId:'99'}}).kind,'chat');
+  assert.equal(route({...imageOnly,channel:{id:'21',parentId:'20'}}).kind,'ignore');
+  assert.equal(route({...imageOnly,author:{id:'2',bot:true}}).kind,'ignore');
+  assert.equal(route({...imageOnly,content:''}).kind,'ignore');
   for (const changes of [
     {guildId: '6'}, {guildId: null}, {webhookId: 'x'}, {content: '가격?'}, {content: '<@4>'},
     {content: '<@4> !status'}, {author: {id: '2', bot: false}}, {author: {id: '1', bot: true}},

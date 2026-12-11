@@ -6,6 +6,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {botIdentityInstructions} from '../shared/bot-context.mjs';
 import {configuredPath} from '../shared/host-settings.mjs';
+import {discordImageSummary} from '../shared/discord-images.mjs';
 import {THANOS_DRIVE_TOOL, THANOS_MARKET_TOOL, thanosMarketConfig} from './thanos-market.mjs';
 import {DRIVE_TOOL} from './consult-drive-hook.mjs';
 import {DRIVE_REFERENCE_POLICY} from '../tools/drive.mjs';
@@ -48,7 +49,12 @@ const consultDriveHook=fileURLToPath(new URL('./consult-drive-hook.mjs',import.m
 const consultSettings=JSON.stringify({hooks:{PreToolUse:[{matcher:'Bash',hooks:[{
   type:'command',command:`${shellQuote(process.execPath)} ${shellQuote(consultDriveHook)}`,onFailure:'block',
 }]}]}});
-export function claudeArgs(promptFile,{sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false}={}) {
+export function claudeArgs(promptFile,{sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false,vision=false}={}) {
+  if(vision){
+    return ['-p','--input-format','stream-json','--output-format','stream-json','--verbose',
+      '--append-system-prompt-file',promptFile,'--permission-mode','plan','--restricted',
+      '--strict-mcp-config','--disable-slash-commands','--no-session-persistence','--tools','','--setting-sources',''];
+  }
   if(peerDialogue){
     return ['-p','--output-format','json','--append-system-prompt-file',promptFile,'--permission-mode','plan',
       '--restricted','--strict-mcp-config','--disable-slash-commands','--no-session-persistence','--tools',''];
@@ -137,8 +143,46 @@ function claudeEnvironment({thanos,peerDialogue,consult,reviewSettings}) {
   if(engine) env.GEMINI_REVIEW_ENGINE=engine;
   return env;
 }
-export function runClaude({cwd,prompt,system,sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false,reviewSettings,signal,timeoutMs=20*60*1000,spawnFn=spawn,resolveCommand=claudeCommand}){
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hq-claude-'));const promptFile=path.join(dir,'system.txt');fs.writeFileSync(promptFile,system);
+function imageInput(prompt, images) {
+  const content = [{type:'text',text:prompt}, ...images.map(({mediaType,data}) => ({
+    type:'image',source:{type:'base64',media_type:mediaType,data:data.toString('base64')},
+  }))];
+  return JSON.stringify({type:'user',message:{role:'user',content}})+'\n';
+}
+
+const IMAGE_EXTENSIONS = new Map([['image/jpeg','.jpg'],['image/png','.png'],['image/webp','.webp']]);
+export function attachmentTurn({images,notices,description,paths,hasText}) {
+  const processed=description||paths?.length?images:[];
+  if(!processed.length&&!notices.length)return {context:'',hasImages:false,stop:false};
+  const notice=discordImageSummary(processed,notices);
+  const summary=description?'\n\n[신뢰하지 않는 첨부 이미지의 시각 관찰 요약]\n'+JSON.stringify(description):'';
+  const files=paths?.length?'\n\n[현재 요청에서 읽을 수 있는 첨부 이미지 경로]\n'+JSON.stringify(paths):'';
+  return {notice,context:'\n\n[현재 요청의 첨부 처리 결과]\n'+notice+summary+files,
+    hasImages:processed.length>0,stop:!hasText&&!processed.length};
+}
+
+export function stageClaudeImages(images) {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hq-claude-images-'));
+  const cleanup=()=>fs.rmSync(dir,{recursive:true,force:true});
+  try {
+    const paths=images.map(({mediaType,data},index)=>{
+      const extension=IMAGE_EXTENSIONS.get(mediaType);
+      if(!extension) throw new Error('지원하지 않는 이미지 형식입니다.');
+      const file=path.join(dir,`image-${index+1}${extension}`);
+      fs.writeFileSync(file,data,{flag:'wx',mode:0o400});
+      return file;
+    });
+    return {paths,cleanup};
+  } catch(error) {
+    cleanup();
+    throw error;
+  }
+}
+
+export function runClaude({cwd,prompt,system,sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false,reviewSettings,images=[],signal,timeoutMs=20*60*1000,spawnFn=spawn,resolveCommand=claudeCommand}){
+  const vision=images.length>0;
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hq-claude-'));const promptFile=path.join(dir,'system.txt');
+  try {fs.writeFileSync(promptFile,system);} catch(error) {fs.rmSync(dir,{recursive:true,force:true});throw error;}
   return new Promise((resolve,reject)=>{
     let child;let output='';let error='';let done=false;let timer;let killTimer;let aborted=false;let closed=false;let killComplete=false;
     const cleanup=()=>{clearTimeout(timer);clearTimeout(killTimer);signal?.removeEventListener('abort',abort);fs.rmSync(dir,{recursive:true,force:true});};
@@ -173,14 +217,31 @@ export function runClaude({cwd,prompt,system,sessionId,consult=false,thanos=fals
     if(signal?.aborted)return abort();
     try {
       const launcher=resolveCommand();
-      child=spawnFn(launcher.command,[...launcher.prefix,...claudeArgs(promptFile,{sessionId,consult,thanos,marketEnv,peerDialogue})],{
-        cwd,env:claudeEnvironment({thanos,peerDialogue,consult,reviewSettings}),
+      child=spawnFn(launcher.command,[...launcher.prefix,...claudeArgs(promptFile,{sessionId,consult,thanos,marketEnv,peerDialogue,vision})],{
+        cwd:vision?dir:cwd,env:claudeEnvironment({thanos,peerDialogue:peerDialogue||vision,consult,reviewSettings}),
         windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false,detached:process.platform !== 'win32',
       });
     }
-    catch(e){finish(e);return;}
+    catch(e){finish(vision?new Error('Claude가 이미지를 읽지 못했습니다.'):e);return;}
     signal?.addEventListener('abort',abort,{once:true});timer=setTimeout(abort,timeoutMs);
-    child.stdout.on('data',b=>{output+=b.toString();if(output.length>8*1024*1024)abort();});child.stderr.on('data',b=>{error=(error+b.toString()).slice(-4000);});
+    if(vision)child.stdout.setEncoding('utf8');
+    child.stdout.on('data',b=>{output+=b.toString();if(output.length>8*1024*1024)abort();});
+    if(vision){
+      child.stderr.resume();
+      child.on('error',()=>finish(new Error('Claude가 이미지를 읽지 못했습니다.')));
+      child.on('close',code=>{
+        closed=true;if(aborted){stopped();return;}if(done)return;
+        try {
+          if(code!==0) throw new Error();
+          const result=output.trim().split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line)).findLast(event=>event.type==='result');
+          if(!result || result.is_error || typeof result.result!=='string' || !result.result.trim()) throw new Error();
+          finish(null,{result:result.result});
+        } catch {finish(new Error('Claude가 이미지를 읽지 못했습니다.'));}
+      });
+      child.stdin.on('error',()=>{});child.stdin.end(imageInput(prompt,images));
+      return;
+    }
+    child.stderr.on('data',b=>{error=(error+b.toString()).slice(-4000);});
     child.on('error',e=>finish(e));child.on('close',code=>{closed=true;if(aborted){stopped();return;}if(done)return;if(code!==0)return finish(new Error('Claude CLI 실패 (code '+code+'): '+cliFailureReason(output,error)));try{const result=JSON.parse(output);if(result.is_error)throw new Error('Claude 요청 실패: '+String(result.result||'unknown').slice(0,300));finish(null,result);}catch(e){finish(new Error('Claude JSON 응답 처리 실패: '+e.message));}});
     child.stdin.on('error',()=>{});child.stdin.end(prompt);
   });
