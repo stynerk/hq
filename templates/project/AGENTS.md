@@ -21,7 +21,7 @@
 - `main`에 직접 커밋하지 않는다(문서만 바꾸는 경우는 예외).
 - Issue마다 작업 트리 `.worktrees/issue-번호`와 브랜치 `issue-번호-짧은-설명`.
 - PR 본문에 다섯 줄 보고: 된 것, 안 된 것, 위험, 서비스PM이 정해야 할 것, 다음 작업.
-- 병합은 서비스PM 승인과 QA 통과가 모두 있을 때. 배포는 HJ.
+- 병합은 hq `playbooks/decision-rights.md` 1절 "병합"을 따른다. 배포는 HJ.
 - 비밀값을 코드, 문서, Issue, PR에 적지 않는다. `.env`는 커밋하지 않는다.
 - 세션을 끝낼 때 `docs/team/HANDOFF_DEV.md`를 통째로 새로 쓴다.
 

@@ -38,7 +38,7 @@
 4. **검토**: 서비스PM이 완료 조건 기준으로 검토한다. 구현 방법은 지정하지 않는다. 고칠 것이 있으면 적고 `changes-requested`, dev 스레드에 `REVIEW_CHANGES #번호`. 통과면 승인하고 `qa`.
 5. **수정**: 같은 브랜치, 같은 PR에서 고친다. 새 Issue나 새 PR을 만들지 않는다.
 6. **QA**: 개발PM이 QA 서브에이전트에 맡긴다. 구현에 참여하지 않은 세션이 프로젝트의 QA 체크리스트와 완료 조건을 실제로 돌린다. 화면이 있으면 브라우저 E2E로 직접 누르고 확인한다(7절). 실패하면 `changes-requested`로 되돌리고 실패 항목을 적는다.
-7. **병합**: 서비스PM 승인과 QA 통과가 모두 있으면 개발PM이 `main`에 병합한다. HJ를 기다리지 않는다. 단 `main` 병합이 곧 배포·비용·공개로 이어지는 저장소는 `release-ready`로 두고 병합을 HJ에게 넘긴다([decision-rights.md](decision-rights.md) 2절).
+7. **병합**: [decision-rights.md](decision-rights.md) 1절 "병합"을 따른다.
 8. **릴리즈**: 배포가 필요한 변경이면 개발PM이 릴리즈 서브에이전트로 노트와 배포 체크리스트를 만들고 `release-ready`로 둔다. 배포는 HJ가 한다. 배포가 필요 없으면 Issue를 닫는다.
 
 ## 4. 규칙
