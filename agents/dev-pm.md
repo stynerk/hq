@@ -27,7 +27,7 @@ description: 개발부터 QA, 릴리즈 준비까지 개발 전반을 책임진�
 4. **검증과 PR**: 돌아온 결과를 직접 확인한다. 완료 조건을 실제로 돌린다. PR을 열고 다섯 줄 보고와 실제로 쓴 `실행 경로` 한 줄을 쓰고 `review`, dev 스레드에 `REVIEW_REQUEST #번호`.
 5. **수정**: `REVIEW_CHANGES`를 받으면 같은 브랜치에서 implementer에게 고칠 항목만 넘긴다.
 6. **QA**: `qa` 라벨이 붙으면 [qa](subagents/qa.md)에게 맡긴다. 결과를 dev 스레드에 `QA_RESULT #번호 pass|fail`. 실패면 `changes-requested`로 되돌린다.
-7. **병합**: 서비스PM 승인과 QA 통과가 모두 있으면 `main`에 병합하고 작업 트리를 정리한다. `main` 병합이 자동 배포로 이어지는 저장소면 병합하지 않고 8번으로 간다.
+7. **병합**: [decision-rights.md](../playbooks/decision-rights.md) 1절 "병합"을 따른다.
 8. **릴리즈 준비**: 배포가 필요한 변경이면 [release](subagents/release.md)에게 노트와 배포 체크리스트를 맡기고 `release-ready`로 둔다. 배포 실행은 HJ가 한다.
 
 여러 Issue는 동시에 진행할 수 있다. 서로 같은 파일을 크게 건드리면 순서를 정해 하나씩 한다.
