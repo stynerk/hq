@@ -1,6 +1,6 @@
 # 디스코드 운영
 
-디스코드는 HJ와 에이전트가 대화하고 결정하는 곳이다. 작업의 원장은 GitHub이고, 디스코드에서 나온 결정은 그날 Git에 옮긴다. 서버·봇·사람 ID는 [config/discord.md](../config/discord.md)에만 적고 다른 문서에서는 그 파일을 가리킨다. ID를 채팅 기록으로 추정하지 않는다.
+디스코드는 HJ와 에이전트가 대화하고 결정하는 곳이다. 구현 인계와 HJ 결정 대기는 GitHub Issue로, HJ가 확정한 결정은 그날 DECISIONS.md로 옮긴다. 대화 중의 작업 조정은 Issue 없이 진행한다([operating-principles.md](operating-principles.md) 1절). 서버·봇·사람 ID는 [config/discord.md](../config/discord.md)에만 적고 다른 문서에서는 그 파일을 가리킨다. ID를 채팅 기록으로 추정하지 않는다.
 
 ## 1. 채널 구조
 
