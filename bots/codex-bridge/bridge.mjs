@@ -12,6 +12,7 @@ import {classify, ExchangeCounter, refreshProjectRoute} from '../shared/routing.
 import {LaneJobs} from '../shared/lane-jobs.mjs';
 import {executionContext, trustedAttachmentSource, canRequestApproval, permissionsResponse, OUTSIDE_PATH_TOOL, outsidePathTool, outsidePathCommand, canApproveOutsidePath} from './policy.mjs';
 import { configureRouting, ProfileServers, selectProfile, profileSessionKey, isUsageLimit } from './profiles.mjs';
+import {QuotaMonitor, QUOTA_SAMPLE_INTERVAL_MS, readBusinessQuota} from './quota.mjs';
 import {assertThreadPolicy, openThread} from './sessions.mjs';
 import { startWatchdog, discordReady } from '../shared/watchdog.mjs';
 import {AttachmentStore, attachmentList, stageAttachmentFiles} from './attachments.mjs';
@@ -80,10 +81,39 @@ if (state.threadId && config && !state.sessions[`dm:${config.ownerId}`]) {
 }
 let runtimeStatus = '설정 대기', lastError = null;
 const jobs = new LaneJobs({seen: state.seen || [], persist: seen => {state.seen = seen; save(statePath, state);}});
+const quotaPath = path.join(privateDir, 'codex-quota.json');
+let savedQuota;
+try { savedQuota = readJSON(quotaPath, null); }
+catch { console.error('Codex 한도 상태를 읽지 못했습니다.'); }
+const quota = new QuotaMonitor({read: signal => readBusinessQuota(rpc, signal), state: savedQuota,
+  persist: value => save(quotaPath, value)});
+function sampleQuota() {
+  return quota.sample().then(snapshot => {
+    if (snapshot && discordReady(client)) {
+      const reg = registry.get();
+      if (!reg.errors.length && !registry.lastError) void quota.notifyDevThreads(reg.projects, deliverQuotaNotice);
+    }
+    return snapshot;
+  }).catch(() => { console.error('Codex 한도 상태를 저장하지 못했습니다.'); });
+}
+function sampleIdleQuota() { if (!jobs.anyBusy()) void sampleQuota(); }
 const approvals = new Map();
 const send = async (channel, text, extra = {}) => {
   for (const content of chunks(text)) await channel.send({content, allowedMentions: {parse: []}, ...extra});
 };
+async function deliverQuotaNotice(channelId, text, nonce, revision) {
+  const bot = client;
+  if (!discordReady(bot)) return false;
+  const channel = await bot.channels.fetch(channelId);
+  const reg = registry.get();
+  const where = reg.byChannel.get(channelId);
+  if (bot !== client || !discordReady(bot) || !quota.current || quota.state.revision !== revision ||
+      reg.errors.length || registry.lastError || reg.codexBotId !== bot.user.id || !channel?.isThread() ||
+      channel.guildId !== reg.guildId || where?.kind !== 'dev' || where.project.status !== 'active' ||
+      channel.parentId !== where.project.channelId) return false;
+  await send(channel, text, {nonce, enforceNonce: true});
+  return true;
+}
 const approvalButtons = key => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId(`approve:${key}`).setLabel('이번 요청 허용').setStyle(ButtonStyle.Success),
   new ButtonBuilder().setCustomId(`deny:${key}`).setLabel('거절').setStyle(ButtonStyle.Danger));
@@ -280,6 +310,7 @@ function drain(lane) {
   if (lane.active || lane.starting) return;
   const next = lane.queue.shift();
   if (next) void executeMessage(next.m, next.route, lane, {grant: next.grant}).catch(() => {});
+  else sampleIdleQuota();
 }
 async function handleMessage(m) {
   const reg = registry.get();
@@ -353,10 +384,13 @@ async function failover(m, route, lane, error) {
   return executeMessage(m, route, lane, {retried: true});
 }
 async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
+  const quotaSample = jobs.anyBusy() ? quota.pending : sampleQuota();
   lane.starting = true;
   const epoch = lane.epoch;
   let cleanup;
   try {
+    await quotaSample?.catch(() => {});
+    if (epoch !== lane.epoch) return;
     const reg = registry.get();
     route = refreshProjectRoute(route, reg, m.channel);
     const ctx = executionContext(route, reg, {bridgePathPolicy: pathProfile, approvedPath: grant?.path});
@@ -473,6 +507,10 @@ if (config) {
 }
 // 디스코드 설정이 있을 때만 연결을 감시한다. 끊긴 채 살아 있으면 끝내고 run.ps1이 다시 띄운다.
 if (config) startWatchdog({isReady: () => discordReady(client), exit: () => { process.exitCode = 1; shutdown(); }});
+if (config) {
+  sampleIdleQuota();
+  setInterval(sampleIdleQuota, QUOTA_SAMPLE_INTERVAL_MS).unref();
+}
 function shutdown() { clearApprovals(); for (const lane of jobs.lanes.values()) { if (lane.active?.typing) clearInterval(lane.active.typing); cleanupAttachmentFiles(lane.active?.cleanup); lane.queue.length = 0; } client?.destroy(); rpc.close(); server.close(); process.exit(process.exitCode || 0); }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
 

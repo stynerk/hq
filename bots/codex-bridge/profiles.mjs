@@ -73,6 +73,11 @@ export class ProfileServers extends EventEmitter {
     this.servers = new Map(); this.threads = new Map(); this.accounts = {};
   }
   routing() { return JSON.parse(fs.readFileSync(this.routingPath, 'utf8')); }
+  businessQuotaHomes(routing) {
+    const configured = routing.profiles?.business?.homes;
+    if (Array.isArray(configured)) return configured;
+    return this.discoverFailover ? [...businessHomes(routing.managedAccountsRoot)].sort() : [];
+  }
   async backend(profile) {
     if (!['personal', 'business'].includes(profile)) throw new Error('Unknown account profile');
     if (this.routing().businessOnly && profile !== 'business') throw new Error('Discord는 Business 계정 전용입니다. 개인 계정 연결은 해제됐습니다.');
