@@ -51,17 +51,44 @@ test('request interpretation sends only current message and reads only structure
     return {result:'untrusted text',structured_output:output};
   }});
   assert.deepEqual(result,output);
-  assert.equal(await interpretProjectRequest('old instructions',{run:async()=>({result:JSON.stringify(output)})}),undefined);
+  assert.equal(await interpretProjectRequest('Create a project',{run:async()=>({result:JSON.stringify(output)})}),undefined);
 });
 
 test('quotes and fenced text do not grant permission to create a project',async()=>{
   for(const content of ['> 새 프로젝트 채널 만들어줘','>>> 멘션\n새 프로젝트 채널 만들어줘','```새 프로젝트 채널 만들어줘```']){
     assert.deepEqual(await interpretProjectRequest(content,{run:assert.fail}),{create:false});
   }
-  await interpretProjectRequest('이 요청 검토해줘\n> 새 채널 만들어줘\n```내용```',{run:async ({prompt})=>{
-    assert.deepEqual(JSON.parse(prompt),{currentMessage:'이 요청 검토해줘'});
+  assert.deepEqual(await interpretProjectRequest('이 요청 검토해줘\n> 새 채널 만들어줘\n```내용```',
+    {run:assert.fail}),{create:false});
+  await interpretProjectRequest('새 프로젝트 채널 만들어 줘\n> 이전 요청\n```인용된 코드```',{run:async ({prompt})=>{
+    assert.deepEqual(JSON.parse(prompt),{currentMessage:'새 프로젝트 채널 만들어 줘'});
     return {structured_output:{create:false}};
   }});
+});
+
+test('ordinary HQ talk bypasses the Claude intent subprocess',async()=>{
+  for (const content of ['토니 안녕', '진행 상황 알려줘', '지금 몇 시야?', '지난 PR 검토해 주세요',
+    '회의 일정 확인 부탁해요', '오늘 처리한 것만 알려줘', 'Thanks Tony. What is the status?',
+    'Please review this pull request.']) {
+    assert.deepEqual(await interpretProjectRequest(content,{run:assert.fail}),{create:false},content);
+  }
+});
+
+test('project terms and clear create requests without project nouns reach the classifier',async()=>{
+  for (const content of ['오늘 식단 프로젝트', '새 디스코드 채널을 만들어 주세요', 'A new project for meal planning',
+    'The Discord channel for family meals', 'today-meal-family 만들어줘', 'today-meal-family 만들어 줘',
+    '만들어 줘', '새로 열어줘', '오늘 식단 하나 열어', '가족 식단 하나 파 줘', '신규 공간을 개설해 주실래요?',
+    '식단 채팅방 만들어 줄래?', 'today-meal-family 개설 부탁해', '다음은 today-meal-family로 시작하자',
+    'Create today-meal-family', 'Could you open today-meal-family?', 'Please set up today-meal-family',
+    '<@12345> open today-meal-family', 'Tony, please open today-meal-family']) {
+    let called = 0;
+    assert.deepEqual(await interpretProjectRequest(content,{run:async ({prompt})=>{
+      called++;
+      assert.deepEqual(JSON.parse(prompt),{currentMessage:content});
+      return {structured_output:{create:false}};
+    }}),{create:false});
+    assert.equal(called,1,content);
+  }
 });
 
 test('Claude intent subprocess has no tools, inherited bot tokens, or persisted session',async()=>{

@@ -10,6 +10,7 @@ import {LaneQueue,readJSON,saveJSON,readEncryptedToken,importedToken,serviceWork
 import {configuredPath,dpapi,isMac,macDiscordToken,readMacEnv} from '../shared/host-settings.mjs';
 import {initHQ,provisionProject,provisionProjectError,commitRegistry} from './provision.mjs';
 import {ownerHqRequest,interpretProjectRequest,validateProjectRequest} from './project-request.mjs';
+import {provisionAndQueueProjectSetup} from './project-setup.mjs';
 import {dueRuns,describeSchedules,scheduleChannelId} from '../shared/schedule.mjs';
 import {forwardMessage,startNotice} from '../shared/forward.mjs';
 import {siblingChannels,loadCurrentBotContext,formatContext,originLine,CONTEXT_FETCH_LIMIT} from '../shared/context.mjs';
@@ -283,6 +284,18 @@ async function provisionInHq(m,slug,repo,check=()=>true){
 const projectReady=({channelId,devThreadId},{slug,repo})=>
   `프로젝트 \`${slug}\`을 등록했습니다. 채널 <#${channelId}> · dev <#${devThreadId}> · 저장소 \`${repo}\``;
 
+async function runProjectProvision(m,request,check,signal){
+  try{
+    await provisionAndQueueProjectSetup({messageId:m.id,request,queue,signal,
+      provision:({slug,repo})=>provisionInHq(m,slug,repo,check),
+      announce:result=>send(m.channel,projectReady(result,request)).catch(()=>{
+        console.error('프로젝트 등록 완료 알림 전송 실패');
+      }),
+      runSetup:(route,nextSignal)=>runMessage(m,route,nextSignal).catch(error=>send(m.channel,error.message)),
+    });
+  }catch(error){await send(m.channel,provisionProjectError(error,m.guildId));}
+}
+
 async function runOwnerMessage(m,route,signal,reset){
   const authorized=reg=>!shuttingDown&&!signal.aborted&&!reg.errors.length&&!registry.lastError&&
     identityVerified&&ownerHqRequest(m,route,reg,bot.user?.id);
@@ -300,10 +313,7 @@ async function runOwnerMessage(m,route,signal,reset){
   let request;
   try{request=validateProjectRequest(output);}
   catch(error){return send(m.channel,error.message);}
-  let result;
-  try{result=await provisionInHq(m,request.slug,request.repo,authorized);}
-  catch(error){return send(m.channel,provisionProjectError(error,m.guildId));}
-  await send(m.channel,projectReady(result,request));
+  return runProjectProvision(m,request,authorized,signal);
 }
 async function executeTonyMessage(m,route,reg,signal,extra,reset,attachment){
   const key=sessionKey(route,m);
@@ -446,13 +456,7 @@ async function handle(m){
       const parts=route.text.split(/\s+/);
       if(parts.length!==4)return send(m.channel,'형식: !project new <slug> <owner/repo>');
       const [, ,slug,repo]=parts;
-      let result;
-      try{result=await provisionInHq(m,slug,repo);}
-      catch(error){return send(m.channel,provisionProjectError(error,m.guildId));}
-      await send(m.channel,projectReady(result,{slug,repo}));
-      const followup=`새 프로젝트 ${slug}, 저장소 ${repo}. playbooks/new-project.md의 2~5절을 수행한다. 저장소 생성·공개·권한 변경은 하지 않고 HJ에게 필요한 초안을 제시한다.`;
-      queue.enqueue('hq',m.id,signal=>runMessage(m,{kind:'chat',lane:'hq',role:'hq-lead',mode:'owner',text:followup},signal).catch(e=>send(m.channel,e.message)));
-      return;
+      return runProjectProvision(m,{slug,repo});
     }
     if(route.text==='!schedule'||route.text.startsWith('!schedule ')){
       if(!route.project)return send(m.channel,'!schedule은 프로젝트 채널에서 사용하세요.');
