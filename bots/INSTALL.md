@@ -221,6 +221,18 @@ node bots/tools/agy-run.mjs --mode research --instructions ./public-research.md 
 - 조사 결과는 JSON이다. 각 근거에 제목, 주장, 공개 URL과 날짜를 기록한다. `dateBasis=source`는 원문에 표시된 기준일이고 `dateBasis=observed`는 UTC 기준 조사 확인일이다. 확인에 실패한 항목은 `unconfirmed`에 남긴다.
 - 공개 시장 조사만 넣는다. `--question-stdin`으로 넘긴 질문은 실행 명령의 인자에 포함되지 않는다.
 
+### 코드 모드 (#94)
+
+```sh
+node bots/tools/agy-run.mjs --mode code --repo "$PWD" --issue 123 \
+  --branch issue-123-example --input bots/shared/example.mjs \
+  --edit bots/shared/example.mjs < ./task.txt
+```
+
+- 예시는 깨끗한 `.worktrees/issue-123`과 그 작업 트리에 체크아웃된 `issue-123-example` 브랜치를 전제로 한다. 외부 모델에 보내도 되는 작업 지시와 추적 중인 일반 텍스트 파일만 지정한다. 모델은 `gemini-4-neon-medium`이 기본이며 `--model claude-opus-5-5-medium`을 선택할 수 있다.
+- 모델은 파일별 교체 내용을 제안한다. 도구가 파일 범위를 검사한 뒤 macOS에서 격리된 테스트를 실행한다. 실패하면 적용한 내용을 되돌린다. 성공 JSON의 `status`는 `tested`이고 실행 경로는 `2단계(agy:code)`다.
+- 이 도구는 테스트를 통과한 변경을 Issue 작업 트리에 남긴다. 자동 커밋·PR 연결 전에는 Cap 또는 Tony가 결과를 검토하고 해당 브랜치에서 PR을 올린다.
+
 ## Cap 권한 프로필 임시 해제 (#70)
 
 2026-12-06부터 Codex가 맞춤 권한 프로필이 붙은 작업을 `failed to load workspace requirements: invalid input parameter`로 거부한다. 그래서 맥에서도 Cap은 기본 샌드박스(작업 폴더 쓰기, 나머지 읽기)로 돈다. 풀린 것: `~/work` 밖 쓰기 거부, 민감 경로·계정 폴더 읽기 거부, `/tmp` 거부, `!path` 외부 경로 승인. 대신 작업 폴더 밖 쓰기와 네트워크가 필요한 명령은 디스코드 승인 버튼으로 묻는다.
