@@ -52,6 +52,9 @@ project_channels:
   hjcompany:
     channel_id: "1581052601422839809"
     dev_thread_id: "1581052604752863423"
+  today-meal-family:
+    channel_id: "1584905360538607760"
+    dev_thread_id: "1584905364011356262"
 ---
 
 # 디스코드 ID
