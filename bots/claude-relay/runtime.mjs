@@ -49,9 +49,14 @@ const consultDriveHook=fileURLToPath(new URL('./consult-drive-hook.mjs',import.m
 const consultSettings=JSON.stringify({hooks:{PreToolUse:[{matcher:'Bash',hooks:[{
   type:'command',command:`${shellQuote(process.execPath)} ${shellQuote(consultDriveHook)}`,onFailure:'block',
 }]}]}});
-export function claudeArgs(promptFile,{sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false,vision=false}={}) {
+export function claudeArgs(promptFile,{sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false,vision=false,jsonSchema}={}) {
   if(vision){
     return ['-p','--input-format','stream-json','--output-format','stream-json','--verbose',
+      '--append-system-prompt-file',promptFile,'--permission-mode','plan','--restricted',
+      '--strict-mcp-config','--disable-slash-commands','--no-session-persistence','--tools','','--setting-sources',''];
+  }
+  if(jsonSchema){
+    return ['-p','--output-format','json','--json-schema',JSON.stringify(jsonSchema),
       '--append-system-prompt-file',promptFile,'--permission-mode','plan','--restricted',
       '--strict-mcp-config','--disable-slash-commands','--no-session-persistence','--tools','','--setting-sources',''];
   }
@@ -133,10 +138,10 @@ export function claudeCommand({platform=process.platform, env=process.env, exist
   throw new Error('Claude 실행 파일을 찾을 수 없습니다. CLAUDE_BIN에 claude.exe 또는 Claude CLI cli.js의 전체 경로를 지정하세요.');
 }
 function claudeEnvironment({thanos,peerDialogue,consult,reviewSettings}) {
-  if(thanos||peerDialogue) return Object.fromEntries(Object.entries(process.env).filter(([key])=>!/_DISCORD_BOT_TOKEN$/i.test(key)));
-  if(consult) return {...process.env,HQ_DRIVE_READ_ONLY:'1'};
-  if(!reviewSettings) return;
-  const env={...process.env};
+  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/(?:^|_)DISCORD_BOT_TOKEN$/i.test(key)));
+  if(thanos||peerDialogue) return env;
+  if(consult) return {...env,HQ_DRIVE_READ_ONLY:'1'};
+  if(!reviewSettings) return env;
   const agyBin=configuredPath('AGY_BIN',reviewSettings)||configuredPath('AGY_REVIEW_BIN',reviewSettings);
   const engine=env.GEMINI_REVIEW_ENGINE||reviewSettings.GEMINI_REVIEW_ENGINE;
   if(agyBin) env.AGY_BIN=agyBin;
@@ -179,7 +184,7 @@ export function stageClaudeImages(images) {
   }
 }
 
-export function runClaude({cwd,prompt,system,sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false,reviewSettings,images=[],signal,timeoutMs=20*60*1000,spawnFn=spawn,resolveCommand=claudeCommand}){
+export function runClaude({cwd,prompt,system,sessionId,consult=false,thanos=false,marketEnv,peerDialogue=false,reviewSettings,images=[],jsonSchema,signal,timeoutMs=20*60*1000,spawnFn=spawn,resolveCommand=claudeCommand}){
   const vision=images.length>0;
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hq-claude-'));const promptFile=path.join(dir,'system.txt');
   try {fs.writeFileSync(promptFile,system);} catch(error) {fs.rmSync(dir,{recursive:true,force:true});throw error;}
@@ -217,8 +222,8 @@ export function runClaude({cwd,prompt,system,sessionId,consult=false,thanos=fals
     if(signal?.aborted)return abort();
     try {
       const launcher=resolveCommand();
-      child=spawnFn(launcher.command,[...launcher.prefix,...claudeArgs(promptFile,{sessionId,consult,thanos,marketEnv,peerDialogue,vision})],{
-        cwd:vision?dir:cwd,env:claudeEnvironment({thanos,peerDialogue:peerDialogue||vision,consult,reviewSettings}),
+      child=spawnFn(launcher.command,[...launcher.prefix,...claudeArgs(promptFile,{sessionId,consult,thanos,marketEnv,peerDialogue,vision,jsonSchema})],{
+        cwd:vision||jsonSchema?dir:cwd,env:claudeEnvironment({thanos,peerDialogue:peerDialogue||vision||!!jsonSchema,consult,reviewSettings}),
         windowsHide:true,stdio:['pipe','pipe','pipe'],shell:false,detached:process.platform !== 'win32',
       });
     }

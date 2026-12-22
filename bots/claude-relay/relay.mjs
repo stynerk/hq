@@ -8,7 +8,8 @@ import {classify,ExchangeCounter,chunk,refreshProjectRoute,businessDialogueChann
 import {collectDiscordImages} from '../shared/discord-images.mjs';
 import {LaneQueue,readJSON,saveJSON,readEncryptedToken,importedToken,serviceWorkspace,runClaude,attachmentTurn,stageClaudeImages,relayInstructions,claudeCommand,CLAUDE_STOP_GRACE_MS} from './runtime.mjs';
 import {configuredPath,dpapi,isMac,macDiscordToken,readMacEnv} from '../shared/host-settings.mjs';
-import {initHQ,newProject,commitRegistry} from './provision.mjs';
+import {initHQ,provisionProject,provisionProjectError,commitRegistry} from './provision.mjs';
+import {ownerHqRequest,interpretProjectRequest,validateProjectRequest} from './project-request.mjs';
 import {dueRuns,describeSchedules,scheduleChannelId} from '../shared/schedule.mjs';
 import {forwardMessage,startNotice} from '../shared/forward.mjs';
 import {siblingChannels,loadCurrentBotContext,formatContext,originLine,CONTEXT_FETCH_LIMIT} from '../shared/context.mjs';
@@ -264,6 +265,46 @@ async function runMessage(m,route,signal,extra='',reset=businessDialogue.get(m.c
     if(!signal.aborted)await send(m.channel,'이미지는 확인했지만 요청을 완료하지 못했습니다. 다시 요청해 주세요.');
   } finally {attachment.cleanup?.();}
 }
+async function runServerSetup(task){
+  if(adminBusy)throw new Error('서버 설정을 처리 중입니다. 잠시 뒤 다시 요청해 주세요.');
+  adminBusy=true;
+  try{return await task();}finally{adminBusy=false;}
+}
+async function provisionInHq(m,slug,repo,check=()=>true){
+  return runServerSetup(async()=>{
+    const guild=await bot.guilds.fetch(m.guildId);
+    const reg=registry.get();
+    if(reg.errors.length||registry.lastError||reg.guildId!==m.guildId||reg.hqChannelId!==m.channel.id||!check(reg)){
+      throw new Error('등록된 #hq에서 현재 요청을 다시 보내 주세요.');
+    }
+    return provisionProject({guild,reg,hqRoot,slug,repo,reload:()=>registry.reload()});
+  });
+}
+const projectReady=({channelId,devThreadId},{slug,repo})=>
+  `프로젝트 \`${slug}\`을 등록했습니다. 채널 <#${channelId}> · dev <#${devThreadId}> · 저장소 \`${repo}\``;
+
+async function runOwnerMessage(m,route,signal,reset){
+  const authorized=reg=>!shuttingDown&&!signal.aborted&&!reg.errors.length&&!registry.lastError&&
+    identityVerified&&ownerHqRequest(m,route,reg,bot.user?.id);
+  if(!authorized(registry.get()))return runMessage(m,route,signal,'',reset);
+
+  let output;
+  try{output=await interpretProjectRequest(m.content,{signal,resolveCommand});}
+  catch{console.error('Tony 프로젝트 요청 판별 실패');}
+  if(!authorized(registry.get()))return;
+  if(output?.create!==true){
+    const extra=output?.create===false?'':'현재 프로젝트 채널 요청 판별을 확인하지 못했다. 채널을 생성했다고 말하지 않는다.';
+    return runMessage(m,route,signal,extra,reset);
+  }
+
+  let request;
+  try{request=validateProjectRequest(output);}
+  catch(error){return send(m.channel,error.message);}
+  let result;
+  try{result=await provisionInHq(m,request.slug,request.repo,authorized);}
+  catch(error){return send(m.channel,provisionProjectError(error,m.guildId));}
+  await send(m.channel,projectReady(result,request));
+}
 async function executeTonyMessage(m,route,reg,signal,extra,reset,attachment){
   const key=sessionKey(route,m);
   let cwd;
@@ -393,13 +434,25 @@ async function handle(m){
     if(route.text==='!status')return send(m.channel,`프로젝트: ${route.project?.slug||'hq'}\n작업 폴더: ${route.project?.localPath||hqRoot}\n세션: ${state.sessions[`${lane}|${m.channel.id}|work`]||'없음'}\n작업 중: ${queue.busy(lane)}`);
     if(route.text==='!new'){if(queue.busy(lane))return send(m.channel,'작업 중입니다. !stop 후 !new를 사용하세요.');for(const key of Object.keys(state.sessions))if(key.startsWith(`${lane}|${m.channel.id}|`))delete state.sessions[key];for(const mode of ['work','consult'])delete state.contextSeen[`${lane}|${m.channel.id}|${mode}`];saveJSON(stateFile,state);return send(m.channel,'이 채널의 세션을 초기화했습니다.');}
     if(route.text==='!hq init'||route.text.startsWith('!project new ')){
-      if(adminBusy)return send(m.channel,'서버 설정을 처리 중입니다.');if(route.text.startsWith('!project')&&m.channel.id!==reg.hqChannelId)return send(m.channel,'!project new는 #hq에서 사용하세요.');
-      adminBusy=true;try{
-        const guild=await bot.guilds.fetch(reg.guildId);let extra='';
-        if(route.text==='!hq init'){await initHQ({guild,reg,hqRoot,reload:()=>registry.reload()});await commitRegistry(hqRoot,['config/discord.md']);}
-        else{const parts=route.text.split(/\s+/);if(parts.length!==4)throw new Error('형식: !project new <slug> <owner/repo>');const [, ,slug,repo]=parts;await newProject({guild,reg,hqRoot,slug,repo,reload:()=>registry.reload()});await commitRegistry(hqRoot,['config/discord.md','projects/'+slug+'.md']);extra=`새 프로젝트 ${slug}, 저장소 ${repo}. playbooks/new-project.md의 2~5절을 수행한다. 저장소 생성·공개·권한 변경은 하지 않고 HJ에게 필요한 초안을 제시한다.`;}
-        await send(m.channel,'디스코드 구성을 저장했습니다.');if(extra)queue.enqueue('hq',m.id,signal=>runMessage(m,{kind:'chat',lane:'hq',role:'hq-lead',mode:'owner',text:extra},signal).catch(e=>send(m.channel,e.message)));
-      }finally{adminBusy=false;}return;
+      if(route.text==='!hq init'){
+        await runServerSetup(async()=>{
+          const guild=await bot.guilds.fetch(reg.guildId);
+          await initHQ({guild,reg,hqRoot,reload:()=>registry.reload()});
+          await commitRegistry(hqRoot,['config/discord.md']);
+        });
+        return send(m.channel,'디스코드 구성을 저장했습니다.');
+      }
+      if(m.channel.id!==reg.hqChannelId)return send(m.channel,'!project new는 #hq에서 사용하세요.');
+      const parts=route.text.split(/\s+/);
+      if(parts.length!==4)return send(m.channel,'형식: !project new <slug> <owner/repo>');
+      const [, ,slug,repo]=parts;
+      let result;
+      try{result=await provisionInHq(m,slug,repo);}
+      catch(error){return send(m.channel,provisionProjectError(error,m.guildId));}
+      await send(m.channel,projectReady(result,{slug,repo}));
+      const followup=`새 프로젝트 ${slug}, 저장소 ${repo}. playbooks/new-project.md의 2~5절을 수행한다. 저장소 생성·공개·권한 변경은 하지 않고 HJ에게 필요한 초안을 제시한다.`;
+      queue.enqueue('hq',m.id,signal=>runMessage(m,{kind:'chat',lane:'hq',role:'hq-lead',mode:'owner',text:followup},signal).catch(e=>send(m.channel,e.message)));
+      return;
     }
     if(route.text==='!schedule'||route.text.startsWith('!schedule ')){
       if(!route.project)return send(m.channel,'!schedule은 프로젝트 채널에서 사용하세요.');
@@ -414,7 +467,7 @@ async function handle(m){
     return send(m.channel,'명령: !status, !new, !stop, !schedule [list|pause|resume], !hq init, !project new <slug> <owner/repo>');
   }
   if(hasAttachments(m)&&!tonyImageChannel(m,reg,route))return send(m.channel,'이 채널에서는 첨부를 처리하지 않습니다. Git 문서 경로 또는 텍스트를 보내세요.');
-  const accepted=queue.enqueue(route.lane,m.id,signal=>runMessage(m,route,signal,'',reset).catch(e=>send(m.channel,e.message)));
+  const accepted=queue.enqueue(route.lane,m.id,signal=>runOwnerMessage(m,route,signal,reset).catch(e=>send(m.channel,e.message)));
   if(accepted){state.seen.push(m.id);state.seen=state.seen.slice(-10000);saveJSON(stateFile,state);}
 }
 // 예약 점검(hq Issue #15): 30초마다 회차를 확인해 프로젝트 대기열에 넣는다. 회차는 넣기 전에 저장해 재시작해도 두 번 돌지 않는다.
