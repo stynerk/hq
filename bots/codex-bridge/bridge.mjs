@@ -86,7 +86,7 @@ let savedQuota;
 try { savedQuota = readJSON(quotaPath, null); }
 catch { console.error('Codex 한도 상태를 읽지 못했습니다.'); }
 const quota = new QuotaMonitor({read: signal => readBusinessQuota(rpc, signal), state: savedQuota,
-  persist: value => save(quotaPath, value)});
+  persist: value => save(quotaPath, value), forcedPhase: settings.CAP_ENGINE_STAGE ?? process.env.CAP_ENGINE_STAGE});
 function sampleQuota() {
   return quota.sample().then(snapshot => {
     if (snapshot && discordReady(client)) {
@@ -331,7 +331,7 @@ async function handleMessage(m) {
   const laneId = route.lane || 'hq';
   const lane = jobs.get(laneId);
   if (route.kind === 'command') {
-    if (route.text === '!status') return send(m.channel, `${runtimeStatus}\n프로젝트: ${laneId}\n작업 폴더: ${route.project?.localPath || hqRoot}\n작업 중: ${!!lane.active || lane.starting} / 대기: ${lane.queue.length}`);
+    if (route.text === '!status') return send(m.channel, `${runtimeStatus}\n프로젝트: ${laneId}\n작업 폴더: ${route.project?.localPath || hqRoot}\n작업 중: ${!!lane.active || lane.starting} / 대기: ${lane.queue.length}\nCodex 한도 단계: ${quota.state.phase}`);
     if (route.text === '!stop') {
       const active = jobs.stop(laneId).active;
       clearLanePathApprovals(lane);

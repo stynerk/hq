@@ -9,6 +9,7 @@ const PHASES = new Set(['normal', 'save', 'tony']);
 const NOTICES = {
   save: '현재 Codex Business 계정이 사용 한도 90%에 도달했습니다.',
   tony: 'Codex Business 두 계정의 사용 한도가 모두 소진됐습니다.',
+  normal: 'Codex 사용량이 회복됐습니다.',
 };
 
 function accountHome(candidate) {
@@ -24,9 +25,13 @@ function usageWindow(result) {
   if (!limits || (limits.limitId != null && limits.limitId !== 'codex')) return null;
   const windows = [limits.primary, limits.secondary].filter(window => window != null);
   if (!windows.length || windows.some(({usedPercent}) => !Number.isFinite(usedPercent) || usedPercent < 0)) return null;
+  const exhausted = windows.filter(window => window.usedPercent >= 100);
+  const resetsAt = exhausted.length && exhausted.every(window => Number.isSafeInteger(window.resetsAt) && window.resetsAt > 0)
+    ? Math.max(...exhausted.map(window => window.resetsAt)) : null;
   return {
     used: Math.max(...windows.map(window => window.usedPercent)),
     ordinaryUsageAllowed: typeof result.ordinaryUsageAllowed === 'boolean' ? result.ordinaryUsageAllowed : null,
+    ...(resetsAt && {resetsAt}),
   };
 }
 
@@ -93,7 +98,7 @@ function observedPhase({active, alternate}, previous) {
   if (!active) return null;
   if (active.used >= 100 && alternate?.used >= 100) return 'tony';
   if (active.used >= 90) {
-    if (previous === 'tony' && (active.used >= 100 || !active.ordinaryUsageAllowed) && !alternate?.ordinaryUsageAllowed) return null;
+    if (previous === 'tony' && ![active, alternate].some(account => account?.ordinaryUsageAllowed && account.used < 100)) return null;
     return 'save';
   }
   // A pre-existing phase only recovers with positive server evidence.
@@ -110,7 +115,8 @@ function savedState(state) {
 }
 
 export class QuotaMonitor {
-  constructor({read, state, persist, now = Date.now, intervalMs = QUOTA_SAMPLE_INTERVAL_MS, timeoutMs = PROBE_TIMEOUT_MS}) {
+  constructor({read, state, persist, now = Date.now, intervalMs = QUOTA_SAMPLE_INTERVAL_MS, timeoutMs = PROBE_TIMEOUT_MS,
+    forcedPhase}) {
     this.read = read;
     this.persist = persist;
     this.now = now;
@@ -121,10 +127,27 @@ export class QuotaMonitor {
     this.pending = null;
     this.lastSample = -Infinity;
     this.notifying = new Set();
+    this.forcedPhase = PHASES.has(forcedPhase) ? forcedPhase : null;
+    this.candidate = null;
+  }
+
+  observe(phase, quotas) {
+    if (phase === this.state.phase) this.candidate = null;
+    else if (!phase) this.candidate = null;
+    else if (!this.forcedPhase && this.candidate !== phase) this.candidate = phase;
+    else {
+      const state = {phase, previous: this.state.phase, revision: this.state.revision + 1, notified: []};
+      this.persist(state);
+      this.state = state;
+      this.candidate = null;
+    }
+    this.current = phase ? {phase: this.state.phase, quotas} : null;
+    return this.current;
   }
 
   sample() {
     if (this.pending) return this.pending;
+    if (this.forcedPhase) return Promise.resolve().then(() => this.observe(this.forcedPhase, null));
     if (this.now() - this.lastSample < this.intervalMs) return Promise.resolve(this.current);
     this.lastSample = this.now();
     this.current = null;
@@ -135,16 +158,8 @@ export class QuotaMonitor {
         .finally(() => clearTimeout(timeout));
     });
     this.pending = operation.then(quotas => {
-      if (!quotas || controller.signal.aborted) return null;
-      const phase = observedPhase(quotas, this.state.phase);
-      if (!phase) return null;
-      if (phase !== this.state.phase) {
-        const state = {phase, previous: this.state.phase, revision: this.state.revision + 1, notified: []};
-        this.persist(state);
-        this.state = state;
-      }
-      this.current = {phase, quotas};
-      return this.current;
+      const valid = quotas && !controller.signal.aborted;
+      return this.observe(valid ? observedPhase(quotas, this.state.phase) : null, valid ? quotas : null);
     }).finally(() => { this.pending = null; });
     return this.pending;
   }
@@ -159,7 +174,11 @@ export class QuotaMonitor {
 
   async notifyDevThreads(projects, deliver) {
     const {phase, revision} = this.state;
-    const text = this.current?.phase === phase && NOTICES[phase];
+    const notice = revision > 0 && this.current?.phase === phase && NOTICES[phase];
+    const {active, alternate} = this.current?.quotas ?? {};
+    const expected = phase === 'tony' && active?.resetsAt && alternate?.resetsAt
+      ? ` 예상 회복 시각 <t:${Math.min(active.resetsAt, alternate.resetsAt)}:F>.` : '';
+    const text = notice && (this.forcedPhase ? '[단계 시험] ' + notice : notice + expected);
     if (!text) return;
     const channels = new Set(projects.filter(project => project.status === 'active').map(project => project.devThreadId));
     await Promise.allSettled([...channels].map(async channelId => {

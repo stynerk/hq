@@ -98,6 +98,7 @@ test('quota transitions at 90 and both 100, restores dedup state, and validates 
   assert.equal((await quota.sample()).phase, 'normal');
   assert.equal(writes, 0);
   next = {active: usage(90), alternate: usage(100)};
+  assert.equal((await quota.sample()).phase, 'normal');
   assert.equal((await quota.sample()).phase, 'save');
   assert.equal(quota.markNotified(1, '1234'), true);
   assert.equal(quota.markNotified(1, '1234'), false);
@@ -108,6 +109,7 @@ test('quota transitions at 90 and both 100, restores dedup state, and validates 
   next = {active: usage(100), alternate: null};
   assert.equal((await quota.sample()).phase, 'save');
   next = {active: usage(100), alternate: usage(100)};
+  assert.equal((await quota.sample()).phase, 'save');
   assert.equal((await quota.sample()).phase, 'tony');
   assert.equal(quota.markNotified(1, '5678'), false);
   assert.equal(quota.markNotified(2, '1234'), true);
@@ -118,6 +120,7 @@ test('quota transitions at 90 and both 100, restores dedup state, and validates 
   assert.equal(await quota.sample(), null);
   assert.equal(saved.phase, 'tony');
   next = {active: usage(50), alternate: null};
+  assert.equal((await quota.sample()).phase, 'tony');
   assert.equal((await quota.sample()).phase, 'normal');
   assert.deepEqual(saved, {phase: 'normal', previous: 'tony', revision: 3, notified: []});
 });
@@ -156,6 +159,7 @@ test('quota notices go to each active registered dev thread once per transition 
   assert.deepEqual(deliveries, []);
   active = usage(90);
   await quota.sample();
+  await quota.sample();
   await Promise.all([quota.notifyDevThreads(projects, deliver), quota.notifyDevThreads(projects, deliver)]);
   assert.deepEqual(deliveries.map(({id})=>id), ['111', '222']);
   quota = monitor(saved);
@@ -166,7 +170,23 @@ test('quota notices go to each active registered dev thread once per transition 
   assert.ok(deliveries.every(({text})=>text.includes('90%')));
   active = usage(100); alternate = usage(100);
   await quota.sample();
+  await quota.sample();
   await quota.notifyDevThreads(projects, deliver);
   assert.deepEqual(deliveries.slice(3).map(({id})=>id), ['111', '222']);
   assert.notEqual(deliveries[2].nonce, deliveries[4].nonce);
+});
+
+test('an unavailable reading resets confirmation and stage overrides need no account request', async () => {
+  let sample = {active: usage(90), alternate: usage(100)};
+  const monitor = new QuotaMonitor({intervalMs: 0, read: async () => sample, persist: () => {}});
+  assert.equal((await monitor.sample()).phase, 'normal');
+  sample = absent;
+  assert.equal(await monitor.sample(), null);
+  sample = {active: usage(90), alternate: usage(100)};
+  assert.equal((await monitor.sample()).phase, 'normal');
+  assert.equal((await monitor.sample()).phase, 'save');
+  for (const phase of ['normal', 'save', 'tony']) {
+    const forced = new QuotaMonitor({forcedPhase:phase, read:assert.fail, persist:() => {}});
+    assert.equal((await forced.sample()).phase, phase);
+  }
 });
