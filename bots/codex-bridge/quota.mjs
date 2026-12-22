@@ -9,7 +9,7 @@ const PHASES = new Set(['normal', 'save', 'tony']);
 const NOTICES = {
   save: '현재 Codex Business 계정이 사용 한도 90%에 도달했습니다.',
   tony: 'Codex Business 두 계정의 사용 한도가 모두 소진됐습니다.',
-  normal: 'Codex 사용량이 회복됐습니다.',
+  normal: 'Codex 사용량이 회복됐습니다. Cap 복귀를 확인해 주세요.',
 };
 
 function accountHome(candidate) {
@@ -116,12 +116,13 @@ function savedState(state) {
 
 export class QuotaMonitor {
   constructor({read, state, persist, now = Date.now, intervalMs = QUOTA_SAMPLE_INTERVAL_MS, timeoutMs = PROBE_TIMEOUT_MS,
-    forcedPhase}) {
+    forcedPhase, beforeTransition = async () => true}) {
     this.read = read;
     this.persist = persist;
     this.now = now;
     this.intervalMs = intervalMs;
     this.timeoutMs = timeoutMs;
+    this.beforeTransition = beforeTransition;
     this.state = savedState(state);
     this.current = null;
     this.pending = null;
@@ -131,12 +132,16 @@ export class QuotaMonitor {
     this.candidate = null;
   }
 
-  observe(phase, quotas) {
+  async observe(phase, quotas) {
     if (phase === this.state.phase) this.candidate = null;
     else if (!phase) this.candidate = null;
     else if (!this.forcedPhase && this.candidate !== phase) this.candidate = phase;
     else {
       const state = {phase, previous: this.state.phase, revision: this.state.revision + 1, notified: []};
+      if (!this.forcedPhase && !await this.beforeTransition(state)) {
+        this.current = null;
+        return null;
+      }
       this.persist(state);
       this.state = state;
       this.candidate = null;
@@ -147,7 +152,10 @@ export class QuotaMonitor {
 
   sample() {
     if (this.pending) return this.pending;
-    if (this.forcedPhase) return Promise.resolve().then(() => this.observe(this.forcedPhase, null));
+    if (this.forcedPhase) {
+      this.pending = Promise.resolve().then(() => this.observe(this.forcedPhase, null)).finally(() => {this.pending = null;});
+      return this.pending;
+    }
     if (this.now() - this.lastSample < this.intervalMs) return Promise.resolve(this.current);
     this.lastSample = this.now();
     this.current = null;
@@ -174,7 +182,9 @@ export class QuotaMonitor {
 
   async notifyDevThreads(projects, deliver) {
     const {phase, revision} = this.state;
-    const notice = revision > 0 && this.current?.phase === phase && NOTICES[phase];
+    const recoveredInSave = this.state.previous === 'tony' && phase === 'save';
+    const notice = revision > 0 && this.current?.phase === phase && (recoveredInSave
+      ? 'Codex 사용량이 회복됐습니다. 절약 단계에서 Cap 복귀를 확인해 주세요.' : NOTICES[phase]);
     const {active, alternate} = this.current?.quotas ?? {};
     const expected = phase === 'tony' && active?.resetsAt && alternate?.resetsAt
       ? ` 예상 회복 시각 <t:${Math.min(active.resetsAt, alternate.resetsAt)}:F>.` : '';

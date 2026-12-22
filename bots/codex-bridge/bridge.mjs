@@ -13,6 +13,7 @@ import {LaneJobs} from '../shared/lane-jobs.mjs';
 import {executionContext, trustedAttachmentSource, canRequestApproval, permissionsResponse, OUTSIDE_PATH_TOOL, outsidePathTool, outsidePathCommand, canApproveOutsidePath} from './policy.mjs';
 import { configureRouting, ProfileServers, selectProfile, profileSessionKey, isUsageLimit } from './profiles.mjs';
 import {QuotaMonitor, QUOTA_SAMPLE_INTERVAL_MS, readBusinessQuota} from './quota.mjs';
+import {QuotaIdleGate, quotaIssue, recordQuotaHandoff} from './quota-handoff.mjs';
 import {assertThreadPolicy, openThread} from './sessions.mjs';
 import { startWatchdog, discordReady } from '../shared/watchdog.mjs';
 import {AttachmentStore, attachmentList, stageAttachmentFiles} from './attachments.mjs';
@@ -86,7 +87,11 @@ let savedQuota;
 try { savedQuota = readJSON(quotaPath, null); }
 catch { console.error('Codex 한도 상태를 읽지 못했습니다.'); }
 const quota = new QuotaMonitor({read: signal => readBusinessQuota(rpc, signal), state: savedQuota,
-  persist: value => save(quotaPath, value), forcedPhase: settings.CAP_ENGINE_STAGE ?? process.env.CAP_ENGINE_STAGE});
+  persist: value => save(quotaPath, value), forcedPhase: settings.CAP_ENGINE_STAGE ?? process.env.CAP_ENGINE_STAGE,
+  beforeTransition: transition => recordQuotaHandoff(transition, state.quotaIssues ?? {}, () => {
+    const reg = registry.get();
+    return reg.errors.length || registry.lastError ? null : reg;
+  })});
 function sampleQuota() {
   return quota.sample().then(snapshot => {
     if (snapshot && discordReady(client)) {
@@ -96,7 +101,14 @@ function sampleQuota() {
     return snapshot;
   }).catch(() => { console.error('Codex 한도 상태를 저장하지 못했습니다.'); });
 }
-function sampleIdleQuota() { if (!jobs.anyBusy()) void sampleQuota(); }
+const quotaIdle = new QuotaIdleGate({busy: () => jobs.anyBusy(), sample: sampleQuota});
+function sampleIdleQuota() { void quotaIdle.run(); }
+function saveQuotaIssue(issue, status) {
+  if (!issue) return;
+  const next = {...state, quotaIssues: {...state.quotaIssues, [issue.project]: {...issue, status}}};
+  save(statePath, next);
+  state = next;
+}
 const approvals = new Map();
 const send = async (channel, text, extra = {}) => {
   for (const content of chunks(text)) await channel.send({content, allowedMentions: {parse: []}, ...extra});
@@ -234,6 +246,8 @@ async function handleNotification({method, params: p, profile}) {
   if (method === 'item/completed' && p.item.type === 'agentMessage') active.messages.set(p.item.id, p.item.text);
   if (method === 'turn/completed') {
     const done = active; clearApprovals(done.threadId);
+    const status = ['completed', 'failed', 'interrupted'].includes(p.turn.status) ? p.turn.status : 'failed';
+    try { saveQuotaIssue(done.issue, status); } catch { console.error('Codex 작업 상태를 저장하지 못했습니다.'); }
     if (done.typing) clearInterval(done.typing);
     cleanupAttachmentFiles(done.cleanup);
     if (done.grant) void rpc.request('thread/unsubscribe', {threadId: done.threadId}).catch(() => {});
@@ -384,10 +398,11 @@ async function failover(m, route, lane, error) {
   return executeMessage(m, route, lane, {retried: true});
 }
 async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
-  const quotaSample = jobs.anyBusy() ? quota.pending : sampleQuota();
+  const quotaSample = quotaIdle.run();
   lane.starting = true;
   const epoch = lane.epoch;
   let cleanup;
+  let issue;
   try {
     await quotaSample?.catch(() => {});
     if (epoch !== lane.epoch) return;
@@ -437,11 +452,18 @@ async function executeMessage(m, route, lane, {retried = false, grant} = {}) {
     await m.channel.sendTyping();
     if (epoch !== lane.epoch) { lane.active = null; return; }
     active.typing = setInterval(() => {void m.channel.sendTyping().catch(() => {});}, 8000);
+    const latest = registry.get();
+    if (route.mode === 'execute' && !registry.lastError && !latest.errors.length) {
+      issue = quotaIssue(refreshProjectRoute(route, latest, m.channel), m, latest);
+      saveQuotaIssue(issue, 'running');
+      active.issue = issue;
+    }
     const result = await rpc.request('turn/start', {threadId: active.threadId, input: prepared.input});
     active.turnId = result.turn.id;
     cleanup = null;
     if (epoch !== lane.epoch && lane.active === active) await rpc.request('turn/interrupt', {threadId: active.threadId, turnId: active.turnId});
   } catch (e) {
+    try { saveQuotaIssue(issue, 'failed'); } catch { console.error('Codex 작업 상태를 저장하지 못했습니다.'); }
     if (lane.active) clearApprovals(lane.active.threadId);
     if (lane.active?.typing) clearInterval(lane.active.typing);
     lane.active = null;
