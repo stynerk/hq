@@ -125,6 +125,14 @@ test('consult hard tool allowlist excludes all mutation tools and starts plan mo
  assert.ok(args.includes('--resume'));assert.ok(!args.includes('Edit'));
 });
 
+test('only Tony work may launch the absolute Antigravity script in code mode',()=>{
+  const expected = `Bash(node ${path.resolve(path.dirname(DRIVE_TOOL), 'agy-run.mjs')} --mode code *)`;
+  assert.deepEqual(claudeArgs('/tmp/p').filter(arg => arg.includes('agy-run')), [expected]);
+  for (const mode of [{consult:true}, {thanos:true}, {peerDialogue:true}, {vision:true}]) {
+    assert.equal(claudeArgs('/tmp/p', mode).some(arg => arg.includes('agy-run')), false);
+  }
+});
+
 test('consult command guard allows one HQ path and blocks writes, other commands and shell syntax',()=>{
  const read=`node "${DRIVE_TOOL}" read`;
  for(const command of [read,read+' HQ',read+' "HQ/가격 표.csv"',read+" 'HQ/가격;표.csv'"]) assert.ok(permitsConsultDrive(command));
