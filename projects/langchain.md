@@ -1,7 +1,7 @@
 ---
 slug: langchain
 title: LangChain Personal Agent Hackathon
-status: active
+status: paused
 repo: stynerk/langchain
 local_path: /Users/stynerk/work/langchain
 discord:
